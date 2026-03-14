@@ -515,20 +515,20 @@ function renderInfoPanel(state: GameState, width: number, rows: number): string[
   // Blank separator
   if (lines.length < rows - 3) lines.push(" ".repeat(width));
 
-  // People nearby
-  const people: string[] = [];
+  // People nearby (use their map color)
+  const people: Array<{ name: string; color: string }> = [];
   for (const [, rp] of state.remotePlayers) {
     if (rp.z === state.player.z) {
-      const dist = Math.hypot(rp.worldX - state.player.worldX, rp.worldY - state.player.worldY);
-      if (dist <= 30) {
-        people.push(rp.name);
+      const d = Math.hypot(rp.worldX - state.player.worldX, rp.worldY - state.player.worldY);
+      if (d <= 30) {
+        people.push({ name: rp.name, color: rp.color });
       }
     }
   }
   if (people.length > 0) {
     lines.push(padLine(` ${c.dim}people:${c.reset}`, width));
-    for (const name of people) {
-      lines.push(padLine(`  ${c.green}@${name}${c.reset}`, width));
+    for (const p of people) {
+      lines.push(padLine(`  ${p.color}@${p.name}${c.reset}`, width));
     }
   }
 
