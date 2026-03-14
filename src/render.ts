@@ -134,21 +134,13 @@ function renderPlayerGlyph(
 
   if (sx < 0 || sx >= VIEWPORT_W || sy < 0 || sy >= VIEWPORT_H) return;
 
-  // Player glyph
+  // Render inline "@name" on the same row starting at the player's screen position
   const color = isLocal ? "\x1b[1m\x1b[97m" : p.color;
-  buf[sy]![sx] = { char: p.glyph, fg: color, bg: "\x1b[40m" };
-
-  // Player name above (centered)
-  const name = p.name;
-  const nameStart = sx - Math.floor(name.length / 2);
-  const nameY = sy - 1;
-  if (nameY >= 0 && nameY < VIEWPORT_H) {
-    const nameColor = isLocal ? "\x1b[1m\x1b[96m" : `\x1b[2m${p.color}`;
-    for (let i = 0; i < name.length; i++) {
-      const nx = nameStart + i;
-      if (nx >= 0 && nx < VIEWPORT_W) {
-        buf[nameY]![nx] = { char: name[i]!, fg: nameColor, bg: "" };
-      }
+  const label = p.glyph + p.name;
+  for (let i = 0; i < label.length; i++) {
+    const nx = sx + i;
+    if (nx >= 0 && nx < VIEWPORT_W) {
+      buf[sy]![nx] = { char: label[i]!, fg: color, bg: i === 0 ? "\x1b[40m" : "" };
     }
   }
 }
@@ -181,7 +173,7 @@ export function renderBubblesToBuffer(
     const boxW = Math.min(maxW, Math.max(...lines.map(l => l.length))) + 2;
     const boxH = lines.length + 2;
     const boxLeft = sx - Math.floor(boxW / 2);
-    const boxTop = sy - 2 - boxH; // above name
+    const boxTop = sy - 1 - boxH; // above player row
 
     // Draw bubble box
     drawBubbleBox(buf, boxLeft, boxTop, boxW, boxH, lines, fg, VIEWPORT_W, VIEWPORT_H);
