@@ -1,4 +1,4 @@
-import type { GameState, ChatMessage } from "./types.js";
+import type { GameState, ChatMessage, PlayerState } from "./types.js";
 import { COLS, VIEWPORT_W, VIEWPORT_H, CHAT_LINES, CHUNK_SIZE } from "./types.js";
 import { getBiome, getBuildingName } from "./world/chunk.js";
 
