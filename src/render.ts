@@ -251,10 +251,14 @@ export function renderMinimapToBuffer(
   if (!state.showMinimap) return;
   const { viewportW: VIEWPORT_W, viewportH: VIEWPORT_H } = layout;
 
-  const mmW = 24;
-  const mmH = 12;
-  const mmX = VIEWPORT_W - mmW - 2;
-  const mmY = 2;
+  // Scale minimap to ~30% of viewport, portrait on mobile, landscape on desktop
+  const mmW = Math.min(24, Math.max(8, Math.floor(VIEWPORT_W * 0.3)));
+  const isPortrait = VIEWPORT_H > VIEWPORT_W;
+  const mmH = isPortrait
+    ? Math.min(20, Math.max(8, Math.floor(VIEWPORT_H * 0.3)))
+    : Math.min(12, Math.max(6, Math.floor(mmW / 2)));
+  const mmX = VIEWPORT_W - mmW - 1;
+  const mmY = 1;
 
   // Player's chunk coordinates (center of minimap)
   const playerCx = Math.floor(state.player.worldX / CHUNK_SIZE);
@@ -418,8 +422,8 @@ export function renderFrame(state: GameState, layout: LayoutConfig = DEFAULT_LAY
   const buf = createFrameBuffer(VIEWPORT_W, VIEWPORT_H);
   renderWorldToBuffer(buf, state, layout);
   renderPlayersToBuffer(buf, state, layout);
-  renderBubblesToBuffer(buf, state, layout);
   renderMinimapToBuffer(buf, state, layout);
+  renderBubblesToBuffer(buf, state, layout);
 
   for (let y = 0; y < VIEWPORT_H; y++) {
     lines.push(`${c.cyan}║${c.reset}${serializeRow(buf[y]!)}${c.reset}${c.cyan}║${c.reset}`);

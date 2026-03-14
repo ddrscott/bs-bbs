@@ -419,14 +419,14 @@ function updateCamera(state: GameState): void {
     return;
   }
 
-  const marginX = Math.floor(vpW * 0.5);
-  const marginY = Math.floor(vpH * 0.5);
+  const marginX = Math.floor(vpW * 0.25);
+  const marginY = Math.floor(vpH * 0.25);
 
   // Player position relative to current camera
   const relX = state.player.worldX - state.camera.x;
   const relY = state.player.worldY - state.camera.y;
 
-  // Adjust when player crosses the center half of the viewport
+  // Adjust when player enters the outer 25% border
   if (relX < marginX) {
     state.camera.x = state.player.worldX - marginX;
   } else if (relX > vpW - marginX) {
