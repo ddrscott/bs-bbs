@@ -164,6 +164,11 @@ export interface LayoutConfig {
   chatStartRow: number;
   inputRow: number;
   mobile: boolean;
+  // Desktop split layout (sidebar + main viewport)
+  splitLayout: boolean;
+  sidebarW: number;       // inner width of sidebar (0 on mobile/stacked)
+  mainW: number;          // inner width of right panel
+  infoPanelRows: number;  // rows for info panel in sidebar
 }
 
 /** Character aspect ratio: width / height (~0.6 for monospace fonts) */
@@ -197,35 +202,61 @@ export function computeTerminalSize(
  * (accounting for char aspect ratio).
  */
 export function computeLayout(cols: number, rows: number, mobile: boolean = false): LayoutConfig {
-  // Reserve rows: top border(1) + status(1) + divider(1) + ... + chat divider(1) + chat + input divider(1) + input(1) + bottom border(1)
-  // Overhead = 7 rows (top border, status, divider above viewport, divider below viewport, input divider, input, bottom border)
-  const overhead = 7;
-  const viewportW = cols - 2; // minus left/right borders
+  // Desktop split layout: sidebar (1/4) + main viewport (3/4)
+  const useSplit = !mobile && cols >= 80;
 
-  // Chat gets a proportional share — roughly 15% of available content rows, min 2 (mobile) or 4, max 20
+  if (useSplit) {
+    // 3 border/divider columns: left border + center divider + right border
+    const innerW = cols - 3;
+    const sidebarW = Math.max(16, Math.floor(innerW / 4));
+    const mainW = innerW - sidebarW;
+
+    // Right panel: top border + status + divider + viewport + bottom border
+    // Viewport gets all inner rows minus status(1) + divider(1) = 2 overhead inside the panel
+    const viewportH = Math.max(10, rows - 4); // -4: top border, status, divider, bottom border
+    const viewportW = mainW;
+
+    // Sidebar: top border + info panel + divider + chat + divider + input + bottom border
+    // Inner rows = rows - 2 (top/bottom borders)
+    const sidebarInnerRows = rows - 2;
+    // Info panel gets ~40% of sidebar, chat gets the rest minus dividers(2) and input(1)
+    const infoPanelRows = Math.max(4, Math.floor(sidebarInnerRows * 0.4));
+    const chatLines = Math.max(2, sidebarInnerRows - infoPanelRows - 3); // -3: 2 dividers + 1 input
+
+    return {
+      cols,
+      rows,
+      viewportW,
+      viewportH,
+      chatLines,
+      statusRow: 1,
+      viewportStartRow: 3,
+      chatStartRow: 0, // not used in split
+      inputRow: 0,      // not used in split
+      mobile,
+      splitLayout: true,
+      sidebarW,
+      mainW,
+      infoPanelRows,
+    };
+  }
+
+  // ─── Mobile / narrow stacked layout (unchanged) ───────────────────────────
+  const overhead = 7;
+  const viewportW = cols - 2;
+
   const contentRows = rows - overhead;
   const minChat = mobile ? 2 : 4;
   const chatLines = Math.max(minChat, Math.min(20, Math.floor(contentRows * 0.15)));
   let viewportH = contentRows - chatLines;
 
-  // Keep the viewport visually square-ish.
-  // Characters are ~0.6:1 (width:height), so visual width = viewportW * 0.6.
-  // For a square viewport: viewportH ≈ viewportW * 0.6
-  // We cap height to not exceed the visual width equivalent, plus some margin.
   const maxSquareH = Math.floor(viewportW * CHAR_ASPECT * 1.1);
   viewportH = Math.min(viewportH, maxSquareH);
 
-  // Clamp viewport to ensure it's positive (lower min on mobile)
   const minVpH = mobile ? 4 : 10;
   const clampedViewportH = Math.max(minVpH, viewportH);
 
-  // Recalculate chat lines from remaining space (viewport cap may free rows)
   const actualChatLines = Math.max(minChat, Math.max(chatLines, contentRows - clampedViewportH));
-
-  const statusRow = 1;
-  const viewportStartRow = 3;
-  const chatStartRow = viewportStartRow + clampedViewportH + 1; // +1 for divider
-  const inputRow = rows - 2; // 1-indexed, above bottom border
 
   return {
     cols,
@@ -233,11 +264,15 @@ export function computeLayout(cols: number, rows: number, mobile: boolean = fals
     viewportW,
     viewportH: clampedViewportH,
     chatLines: actualChatLines,
-    statusRow,
-    viewportStartRow,
-    chatStartRow,
-    inputRow,
+    statusRow: 1,
+    viewportStartRow: 3,
+    chatStartRow: 3 + clampedViewportH + 1,
+    inputRow: rows - 2,
     mobile,
+    splitLayout: false,
+    sidebarW: 0,
+    mainW: viewportW,
+    infoPanelRows: 0,
   };
 }
 

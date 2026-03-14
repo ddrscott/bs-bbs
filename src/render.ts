@@ -361,20 +361,197 @@ function serializeRow(row: Cell[]): string {
 // ─── Full frame render ────────────────────────────────────────────────────────
 
 export function renderFrame(state: GameState, layout: LayoutConfig = DEFAULT_LAYOUT): string {
-  const { cols: COLS, viewportW: VIEWPORT_W, viewportH: VIEWPORT_H, chatLines: CHAT_LINES } = layout;
+  if (layout.splitLayout) {
+    return renderSplitFrame(state, layout);
+  }
+  return renderStackedFrame(state, layout);
+}
+
+// ─── Split layout (desktop) ────────────────────────────────────────────────
+
+function renderSplitFrame(state: GameState, layout: LayoutConfig): string {
+  const { sidebarW, mainW, viewportW: VIEWPORT_W, viewportH: VIEWPORT_H, chatLines: CHAT_LINES, infoPanelRows, rows: ROWS } = layout;
   const lines: string[] = [];
+  const B = c.cyan; // border color
+  const R = c.reset;
+
+  // ── Build right panel: viewport frame buffer ──
+  const buf = createFrameBuffer(VIEWPORT_W, VIEWPORT_H);
+  renderWorldToBuffer(buf, state, layout);
+  renderPlayersToBuffer(buf, state, layout);
+  renderMinimapToBuffer(buf, state, layout);
+  renderBubblesToBuffer(buf, state, layout);
+
+  // ── Build right panel status bar ──
+  const statusContent = renderStatusBar(state, mainW);
+
+  // ── Build left sidebar content arrays ──
+  const infoLines = renderInfoPanel(state, sidebarW, infoPanelRows);
+  const chatDisplayLines = renderChatLines(state.chatLog, sidebarW, CHAT_LINES);
+  const inputContent = renderInputLine(state, sidebarW, layout);
+
+  // ── Assemble rows ──
+  // Row layout:
+  //   0: top border
+  //   1: status bar (right) / info panel start (left)
+  //   2: right divider / info panel continues
+  //   3..3+viewportH-1: viewport rows / info + chat + input rows
+  //   last: bottom border
+
+  const sidebarContent: string[] = [];
+
+  // Info panel rows
+  for (let i = 0; i < infoPanelRows; i++) {
+    sidebarContent.push(infoLines[i] ?? " ".repeat(sidebarW));
+  }
+  // Divider between info and chat
+  sidebarContent.push("═".repeat(sidebarW));
+  // Chat rows
+  for (let i = 0; i < CHAT_LINES; i++) {
+    const line = chatDisplayLines[i];
+    if (line !== undefined) {
+      const pad = sidebarW - stripAnsi(line).length;
+      sidebarContent.push(line + " ".repeat(Math.max(0, pad)));
+    } else {
+      sidebarContent.push(" ".repeat(sidebarW));
+    }
+  }
+  // Divider between chat and input
+  sidebarContent.push("═".repeat(sidebarW));
+  // Input line
+  sidebarContent.push(inputContent);
+
+  // Total inner rows = ROWS - 2 (top + bottom border)
+  const innerRows = ROWS - 2;
+
+  // Pad sidebar content to fill inner rows
+  while (sidebarContent.length < innerRows) {
+    sidebarContent.push(" ".repeat(sidebarW));
+  }
+
+  // Right panel rows: status(1) + divider(1) + viewport(viewportH)
+  // Total right inner rows = innerRows, viewport starts at row 2
+  const rightRows: string[] = [];
+  // Row 0: status bar
+  rightRows.push(statusContent);
+  // Row 1: divider
+  rightRows.push("═".repeat(mainW));
+  // Rows 2+: viewport
+  for (let y = 0; y < VIEWPORT_H; y++) {
+    rightRows.push(serializeRow(buf[y]!) + R);
+  }
+  // Pad right panel
+  while (rightRows.length < innerRows) {
+    rightRows.push(" ".repeat(mainW));
+  }
 
   // ── Top border ──
-  lines.push(`${c.cyan}╔${"═".repeat(COLS - 2)}╗${c.reset}`);
+  lines.push(`${B}╔${"═".repeat(sidebarW)}╦${"═".repeat(mainW)}╗${R}`);
 
-  // ── Status bar ──
+  // ── Inner rows ──
+  for (let i = 0; i < innerRows; i++) {
+    const leftContent = sidebarContent[i]!;
+    const rightContent = rightRows[i]!;
+
+    const leftDiv = i === infoPanelRows || i === infoPanelRows + 1 + CHAT_LINES;
+    const rightDiv = i === 1; // status/viewport divider
+
+    // Pick border characters: left edge, center divider, right edge
+    let leftEdge: string, center: string, rightEdge: string;
+    if (leftDiv && rightDiv) {
+      leftEdge = "╠"; center = "╬"; rightEdge = "╣";
+    } else if (leftDiv) {
+      leftEdge = "╠"; center = "╣"; rightEdge = "║";
+    } else if (rightDiv) {
+      leftEdge = "║"; center = "╠"; rightEdge = "╣";
+    } else {
+      leftEdge = "║"; center = "║"; rightEdge = "║";
+    }
+
+    lines.push(`${B}${leftEdge}${R}${leftContent}${B}${center}${R}${rightContent}${B}${rightEdge}${R}`);
+  }
+
+  // ── Bottom border ──
+  lines.push(`${B}╚${"═".repeat(sidebarW)}╩${"═".repeat(mainW)}╝${R}`);
+
+  return hideCursor + "\x1b[H" + lines.join("\n");
+}
+
+// ─── Info panel for sidebar ────────────────────────────────────────────────
+
+function renderInfoPanel(state: GameState, width: number, rows: number): string[] {
+  const lines: string[] = [];
+
+  // Location
+  const playerCx = Math.floor(state.player.worldX / CHUNK_SIZE);
+  const playerCy = Math.floor(state.player.worldY / CHUNK_SIZE);
+  const biome = getBiome(playerCx, playerCy);
+  let loc1 = "";
+  let loc2 = "";
+  if (biome === "building") {
+    const name = getBuildingName(playerCx, playerCy);
+    loc1 = name;
+    loc2 = `Floor ${state.player.z + 1}`;
+  } else if (biome === "plaza") {
+    loc1 = "Plaza";
+  } else if (biome === "park") {
+    loc1 = "Park";
+  } else {
+    loc1 = "Street";
+  }
+
+  lines.push(padLine(` ${c.bold}${c.brightCyan}${loc1}${c.reset}`, width));
+  if (loc2) lines.push(padLine(` ${c.dim}${loc2}${c.reset}`, width));
+  lines.push(" ".repeat(width)); // blank
+
+  // Nearby items
+  const nearby = getNearbyItems(state);
+  if (nearby.length > 0) {
+    lines.push(padLine(` ${c.dim}nearby:${c.reset}`, width));
+    for (const item of nearby) {
+      const emoji = NEARBY_EMOJI[item.name] ?? item.glyph;
+      const label = item.interactable ? `${c.brightCyan}${item.name}${c.reset}` : `${c.dim}${item.name}${c.reset}`;
+      const line = `  ${emoji} ${label}`;
+      lines.push(padLine(line, width));
+    }
+  }
+
+  // Blank separator
+  if (lines.length < rows - 3) lines.push(" ".repeat(width));
+
+  // People nearby
+  const people: string[] = [];
+  for (const [, rp] of state.remotePlayers) {
+    if (rp.z === state.player.z) {
+      const dist = Math.hypot(rp.worldX - state.player.worldX, rp.worldY - state.player.worldY);
+      if (dist <= 30) {
+        people.push(rp.name);
+      }
+    }
+  }
+  if (people.length > 0) {
+    lines.push(padLine(` ${c.dim}people:${c.reset}`, width));
+    for (const name of people) {
+      lines.push(padLine(`  ${c.green}@${name}${c.reset}`, width));
+    }
+  }
+
+  // Pad/truncate to exact row count
+  while (lines.length < rows) {
+    lines.push(" ".repeat(width));
+  }
+  return lines.slice(0, rows);
+}
+
+// ─── Status bar builder ────────────────────────────────────────────────────
+
+function renderStatusBar(state: GameState, width: number): string {
   const playerCx = Math.floor(state.player.worldX / CHUNK_SIZE);
   const playerCy = Math.floor(state.player.worldY / CHUNK_SIZE);
   const biome = getBiome(playerCx, playerCy);
   let loc: string;
   if (biome === "building") {
-    const name = getBuildingName(playerCx, playerCy);
-    loc = `${name} - Floor ${state.player.z + 1}`;
+    loc = getBuildingName(playerCx, playerCy) + ` - Floor ${state.player.z + 1}`;
   } else if (biome === "plaza") {
     loc = "Plaza";
   } else if (biome === "park") {
@@ -384,35 +561,84 @@ export function renderFrame(state: GameState, layout: LayoutConfig = DEFAULT_LAY
   }
   const onlineCount = state.remotePlayers.size + 1;
 
-  // Adaptive status bar: compact for narrow terminals (mobile)
-  const innerW = COLS - 2;
-  let statusContent: string;
-  if (innerW < 60) {
-    // Compact: "♦ loc  N on"
-    const shortLoc = loc.length > innerW - 14 ? loc.slice(0, innerW - 17) + "..." : loc;
-    statusContent = ` ${c.bold}${c.brightCyan}♦${c.reset} ${c.dim}${shortLoc}${c.reset}`;
+  if (width < 60) {
+    const shortLoc = loc.length > width - 14 ? loc.slice(0, width - 17) + "..." : loc;
+    let content = ` ${c.bold}${c.brightCyan}♦${c.reset} ${c.dim}${shortLoc}${c.reset}`;
     const rightCompact = `${c.green}${onlineCount}on${c.reset} `;
-    const compactPad = innerW - stripAnsi(statusContent).length - stripAnsi(rightCompact).length;
-    statusContent += " ".repeat(Math.max(1, compactPad)) + rightCompact;
+    const pad = width - stripAnsi(content).length - stripAnsi(rightCompact).length;
+    content += " ".repeat(Math.max(1, pad)) + rightCompact;
+    return padLine(content, width);
+  }
+
+  const lvl = `Lv.${state.player.level}`;
+  const xpBar = renderBar(state.player.xp, xpForLevel(state.player.level), 10);
+  const hp = "♥".repeat(Math.ceil(state.player.hp / 20));
+  const clock = new Date().toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true }).toLowerCase();
+  const worldLabel = state.worldSlug === "lobby" ? "" : ` ${c.yellow}[${state.worldSlug}]${c.reset}`;
+  const leftStatus = ` ${c.bold}${c.brightCyan}♦ BS-BBS${c.reset}${worldLabel}  ${c.dim}${loc}${c.reset}`;
+  const rightStatus = `${c.dim}${lvl}${c.reset} ${c.yellow}${xpBar}${c.reset}  ${c.red}${hp}${c.reset}  ${c.dim}${clock}${c.reset}  ${c.green}${onlineCount} online${c.reset} `;
+  const pad = width - stripAnsi(leftStatus).length - stripAnsi(rightStatus).length;
+  return padLine(leftStatus + " ".repeat(Math.max(0, pad)) + rightStatus, width);
+}
+
+// ─── Input line builder ────────────────────────────────────────────────────
+
+function renderInputLine(state: GameState, width: number, layout: LayoutConfig): string {
+  let inputLine: string;
+  if (state.inputMode === "chat") {
+    const maxInput = width - 7;
+    const visibleInput = state.chatInput.length > maxInput
+      ? state.chatInput.slice(state.chatInput.length - maxInput)
+      : state.chatInput;
+    inputLine = ` ${c.dim}say:${c.reset} ${c.bold}${visibleInput}${c.reset}█`;
+  } else if (layout.splitLayout) {
+    // Nearby items are in the info panel, just show chat hint
+    inputLine = ` ${c.dim}/ to chat${c.reset}`;
+  } else if (layout.mobile) {
+    inputLine = ` ${c.dim}drag left to walk${c.reset} ${c.dim}·${c.reset} ${c.dim}tap right to interact${c.reset}`;
   } else {
-    const lvl = `Lv.${state.player.level}`;
-    const xpBar = renderBar(state.player.xp, xpForLevel(state.player.level), 10);
-    const hp = "♥".repeat(Math.ceil(state.player.hp / 20));
-    const clock = new Date().toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true }).toLowerCase();
-    const worldLabel = state.worldSlug === "lobby" ? "" : ` ${c.yellow}[${state.worldSlug}]${c.reset}`;
-    const leftStatus = ` ${c.bold}${c.brightCyan}♦ BS-BBS${c.reset}${worldLabel}  ${c.dim}${loc}${c.reset}`;
-    const rightStatus = `${c.dim}${lvl}${c.reset} ${c.yellow}${xpBar}${c.reset}  ${c.red}${hp}${c.reset}  ${c.dim}${clock}${c.reset}  ${c.green}${onlineCount} online${c.reset} `;
-    const statusPadding = innerW - stripAnsi(leftStatus).length - stripAnsi(rightStatus).length;
-    statusContent = leftStatus + " ".repeat(Math.max(0, statusPadding)) + rightStatus;
+    // Stacked desktop: show nearby items in input line
+    const nearby = getNearbyItems(state);
+    if (nearby.length > 0) {
+      const items = nearby.map(item => {
+        const emoji = NEARBY_EMOJI[item.name] ?? item.glyph;
+        const label = item.interactable ? `${c.brightCyan}${item.name}${c.reset}` : `${c.dim}${item.name}${c.reset}`;
+        return `${emoji} ${label}`;
+      }).join(` ${c.dim}·${c.reset} `);
+      inputLine = ` ${c.dim}near:${c.reset} ${items}`;
+      const chatHint = `${c.dim}/ to chat${c.reset}`;
+      const nearbyLen = stripAnsi(inputLine).length;
+      const hintLen = stripAnsi(chatHint).length;
+      if (nearbyLen + hintLen + 4 < width) {
+        const gap = width - nearbyLen - hintLen - 1;
+        inputLine += " ".repeat(Math.max(1, gap)) + chatHint;
+      }
+    } else {
+      inputLine = ` ${c.dim}press ${c.reset}/${c.dim} to say something${c.reset}`;
+    }
   }
-  // Ensure status fits exactly within innerW
-  if (stripAnsi(statusContent).length > innerW) {
-    statusContent = truncateAnsi(statusContent, innerW);
-  }
-  const statusVisLen = stripAnsi(statusContent).length;
-  if (statusVisLen < innerW) {
-    statusContent += " ".repeat(innerW - statusVisLen);
-  }
+  return padLine(inputLine, width);
+}
+
+/** Pad or truncate an ANSI string to exactly `width` visible characters */
+function padLine(content: string, width: number): string {
+  const visLen = stripAnsi(content).length;
+  if (visLen > width) return truncateAnsi(content, width);
+  if (visLen < width) return content + " ".repeat(width - visLen);
+  return content;
+}
+
+// ─── Stacked layout (mobile / narrow) ──────────────────────────────────────
+
+function renderStackedFrame(state: GameState, layout: LayoutConfig): string {
+  const { cols: COLS, viewportW: VIEWPORT_W, viewportH: VIEWPORT_H, chatLines: CHAT_LINES } = layout;
+  const lines: string[] = [];
+
+  // ── Top border ──
+  lines.push(`${c.cyan}╔${"═".repeat(COLS - 2)}╗${c.reset}`);
+
+  // ── Status bar ──
+  const statusContent = renderStatusBar(state, COLS - 2);
   lines.push(`${c.cyan}║${c.reset}${statusContent}${c.cyan}║${c.reset}`);
 
   // ── Divider ──
@@ -448,44 +674,9 @@ export function renderFrame(state: GameState, layout: LayoutConfig = DEFAULT_LAY
   // ── Input divider ──
   lines.push(`${c.cyan}╠${"═".repeat(COLS - 2)}╣${c.reset}`);
 
-  // ── Input line — nearby items or platform hints ──
-  let inputLine: string;
-  if (state.inputMode === "chat") {
-    // Truncate chat input to fit: "say: " (5) + cursor (1) + border (2) = 8 overhead
-    const maxInput = COLS - 2 - 7;
-    const visibleInput = state.chatInput.length > maxInput
-      ? state.chatInput.slice(state.chatInput.length - maxInput)
-      : state.chatInput;
-    inputLine = ` ${c.dim}say:${c.reset} ${c.bold}${visibleInput}${c.reset}█`;
-  } else {
-    const nearby = getNearbyItems(state);
-    if (nearby.length > 0) {
-      const items = nearby.map(item => {
-        const emoji = NEARBY_EMOJI[item.name] ?? item.glyph;
-        const label = item.interactable ? `${c.brightCyan}${item.name}${c.reset}` : `${c.dim}${item.name}${c.reset}`;
-        return `${emoji} ${label}`;
-      }).join(` ${c.dim}·${c.reset} `);
-      const chatHint = layout.mobile ? "" : `${c.dim}/ to chat${c.reset}`;
-      inputLine = ` ${c.dim}near:${c.reset} ${items}`;
-      // Append chat hint on right if it fits
-      const nearbyLen = stripAnsi(inputLine).length;
-      const hintLen = stripAnsi(chatHint).length;
-      if (chatHint && nearbyLen + hintLen + 4 < COLS - 2) {
-        const gap = COLS - 2 - nearbyLen - hintLen - 1;
-        inputLine += " ".repeat(Math.max(1, gap)) + chatHint;
-      }
-    } else if (layout.mobile) {
-      inputLine = ` ${c.dim}drag left to walk${c.reset} ${c.dim}·${c.reset} ${c.dim}tap right to interact${c.reset}`;
-    } else {
-      inputLine = ` ${c.dim}press ${c.reset}/${c.dim} to say something${c.reset}`;
-    }
-  }
-  // Truncate input line to fit within border
-  if (stripAnsi(inputLine).length > COLS - 2) {
-    inputLine = truncateAnsi(inputLine, COLS - 2);
-  }
-  const inputPad = COLS - 2 - stripAnsi(inputLine).length;
-  lines.push(`${c.cyan}║${c.reset}${inputLine}${" ".repeat(Math.max(0, inputPad))}${c.cyan}║${c.reset}`);
+  // ── Input line ──
+  const inputContent = renderInputLine(state, COLS - 2, layout);
+  lines.push(`${c.cyan}║${c.reset}${inputContent}${c.cyan}║${c.reset}`);
 
   // ── Bottom border ──
   lines.push(`${c.cyan}╚${"═".repeat(COLS - 2)}╝${c.reset}`);
