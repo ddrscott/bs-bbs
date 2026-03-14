@@ -22,6 +22,8 @@ export interface TouchOptions {
   onInput: (key: string) => void;
   /** Called when pinch zoom changes font size */
   onZoom?: (delta: number) => void;
+  /** Called on single tap with screen coordinates (for hit-testing UI zones) */
+  onTap?: (screenX: number, screenY: number) => boolean;
 }
 
 // ─── Joystick config ────────────────────────────────────────────────────────
@@ -37,7 +39,7 @@ const JOYSTICK_BASE_SIZE = 100;   // px diameter of the base circle
 const JOYSTICK_KNOB_SIZE = 44;    // px diameter of the knob
 
 export function createTouchController(opts: TouchOptions): TouchController {
-  const { element, onInput, onZoom } = opts;
+  const { element, onInput, onZoom, onTap } = opts;
 
   // ─── Joystick state ──────────────────────────────────────────────
   let joystickActive = false;
@@ -275,7 +277,11 @@ export function createTouchController(opts: TouchOptions): TouchController {
           if (touchCount >= 2) {
             onInput("/");   // Two-finger tap → chat
           } else {
-            onInput("e");   // Single tap → interact
+            // Let onTap handle zone-specific taps; fall back to interact
+            const handled = onTap?.(touch.clientX, touch.clientY);
+            if (!handled) {
+              onInput("e"); // Single tap → interact
+            }
           }
         }
 

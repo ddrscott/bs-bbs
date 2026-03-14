@@ -231,6 +231,19 @@ window.addEventListener("blur", () => {
 
 // ─── Touch controls (mobile) ─────────────────────────────────────────────────
 
+/** Convert screen coordinates to terminal row/col */
+function screenToTermCell(screenX: number, screenY: number): { col: number; row: number } | null {
+  const termEl = document.getElementById("terminal");
+  if (!termEl) return null;
+  const rect = termEl.getBoundingClientRect();
+  const fontSize = currentFontSize();
+  const charW = fontSize * 0.6;
+  const charH = fontSize * 1.2;
+  const col = Math.floor((screenX - rect.left) / charW);
+  const row = Math.floor((screenY - rect.top) / charH);
+  return { col, row };
+}
+
 function initTouch(): void {
   const el = document.getElementById("terminal")!;
 
@@ -243,69 +256,48 @@ function initTouch(): void {
       zoomDelta += delta;
       handleResize();
     },
+    onTap(screenX: number, screenY: number): boolean {
+      if (!isMobile || currentSceneName !== "world") return false;
+
+      const cell = screenToTermCell(screenX, screenY);
+      if (!cell) return false;
+
+      const layout = currentLayout;
+      const lastRow = layout.rows - 1; // bottom border
+      const inputRow = lastRow - 1;    // input line
+      const dividerRow = inputRow - 1;  // input divider
+
+      // Tap on input line or divider → enter chat mode
+      if (cell.row === inputRow || cell.row === dividerRow) {
+        // Right side: [+] button → toggle chat history
+        if (cell.col >= layout.cols - 5) {
+          worldScene.toggleChatHistory();
+          return true;
+        }
+        // Left side: enter chat mode
+        inputEmitter.emit("/");
+        term.focus();
+        return true;
+      }
+
+      // Tap on player avatar (@ glyph area) → enter chat mode
+      // The player is rendered near the viewport center
+      const vpStartRow = 3; // top border + status + divider
+      const playerScreenRow = vpStartRow + Math.floor(layout.viewportH / 2);
+      const playerScreenCol = 1 + Math.floor(layout.viewportW / 2); // +1 for left border
+      if (cell.row === playerScreenRow && cell.col >= playerScreenCol && cell.col <= playerScreenCol + 1) {
+        inputEmitter.emit("/");
+        term.focus();
+        return true;
+      }
+
+      return false;
+    },
   });
 }
 
 // Always init touch — works on tablets and touch-enabled laptops too
 initTouch();
-
-// ─── Mobile chat history button ──────────────────────────────────────────────
-// A floating button on mobile that toggles between game view and chat history.
-
-function createMobileChatButton(): void {
-  if (!isMobile) return;
-
-  const btn = document.createElement("button");
-  btn.id = "mobile-chat-btn";
-  btn.textContent = "...";
-  btn.setAttribute("aria-label", "Toggle chat history");
-
-  Object.assign(btn.style, {
-    position: "fixed",
-    bottom: "12px",
-    right: "12px",
-    width: "48px",
-    height: "48px",
-    borderRadius: "50%",
-    background: "#1a1a2e",
-    border: "2px solid #33ffff",
-    color: "#33ffff",
-    fontSize: "20px",
-    lineHeight: "1",
-    cursor: "pointer",
-    zIndex: "999",
-    touchAction: "manipulation",
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "center",
-    padding: "0",
-  });
-
-  btn.addEventListener("click", (e) => {
-    e.preventDefault();
-    e.stopPropagation();
-    worldScene.toggleChatHistory();
-  });
-
-  // Prevent touch from propagating to game touch controller
-  btn.addEventListener("touchstart", (e) => e.stopPropagation());
-  btn.addEventListener("touchend", (e) => e.stopPropagation());
-
-  // Keep button above the virtual keyboard
-  function repositionBtn() {
-    const vp = window.visualViewport;
-    if (vp) {
-      const bottomOffset = window.innerHeight - vp.height - vp.offsetTop;
-      btn.style.bottom = `${Math.max(12, bottomOffset + 12)}px`;
-    }
-  }
-  window.visualViewport?.addEventListener("resize", repositionBtn);
-  window.visualViewport?.addEventListener("scroll", repositionBtn);
-
-  document.body.appendChild(btn);
-}
-
-createMobileChatButton();
 
 // ─── Scene system ─────────────────────────────────────────────────────────────
 
@@ -386,8 +378,4 @@ term.focus();
 
 // Re-focus terminal on click/touch (xterm's textarea handles keyboard input)
 document.addEventListener("click", () => term.focus());
-document.addEventListener("touchstart", (e) => {
-  const target = e.target as HTMLElement;
-  if (target.id === "mobile-chat-btn") return;
-  term.focus();
-});
+document.addEventListener("touchstart", () => term.focus());

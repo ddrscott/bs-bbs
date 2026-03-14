@@ -686,7 +686,11 @@ function renderInputLine(state: GameState, width: number, layout: LayoutConfig):
     // Nearby items are in the info panel, just show chat hint
     inputLine = ` ${c.dim}/ to chat${c.reset}`;
   } else if (layout.mobile) {
-    inputLine = ` ${c.dim}drag left to walk${c.reset} ${c.dim}·${c.reset} ${c.dim}tap right to interact${c.reset}`;
+    // Always-visible chat bar with [+] for history
+    const left = ` ${c.dim}tap here to chat${c.reset}`;
+    const right = `${c.brightCyan}[+]${c.reset} `;
+    const gap = width - stripAnsi(left).length - stripAnsi(right).length;
+    inputLine = left + " ".repeat(Math.max(1, gap)) + right;
   } else {
     // Stacked desktop: show nearby items in input line
     const nearby = getNearbyItems(state);
