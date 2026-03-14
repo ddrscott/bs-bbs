@@ -432,16 +432,16 @@ export function renderFrame(state: GameState, layout: LayoutConfig = DEFAULT_LAY
   // ── Chat divider ──
   lines.push(`${c.cyan}╠${"═".repeat(COLS - 2)}╣${c.reset}`);
 
-  // ── Chat history ──
-  const recentChat = state.chatLog.slice(-CHAT_LINES);
+  // ── Chat history (with wrapping) ──
+  const chatWidth = COLS - 2;
+  const wrappedLines = renderChatLines(state.chatLog, chatWidth, CHAT_LINES);
   for (let i = 0; i < CHAT_LINES; i++) {
-    const msg = recentChat[i];
-    if (msg) {
-      const line = formatChatMessage(msg, COLS - 2);
-      const padLen = COLS - 2 - stripAnsi(line).length;
+    const line = wrappedLines[i];
+    if (line !== undefined) {
+      const padLen = chatWidth - stripAnsi(line).length;
       lines.push(`${c.cyan}║${c.reset}${line}${" ".repeat(Math.max(0, padLen))}${c.cyan}║${c.reset}`);
     } else {
-      lines.push(`${c.cyan}║${" ".repeat(COLS - 2)}${c.cyan}║${c.reset}`);
+      lines.push(`${c.cyan}║${" ".repeat(chatWidth)}${c.cyan}║${c.reset}`);
     }
   }
 
@@ -508,28 +508,87 @@ function xpForLevel(level: number): number {
   return level * level * 20 + 80;
 }
 
-function formatChatMessage(msg: ChatMessage, maxWidth?: number): string {
-  const time = new Date(msg.timestamp).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: false });
-  let line: string;
-  switch (msg.type) {
-    case "proximity":
-      line = ` ${c.dim}[${time}]${c.reset} ${c.bold}${msg.playerName}${c.reset}: ${msg.text}`;
-      break;
-    case "zone":
-      line = ` ${c.dim}[${time}]${c.reset} ${c.cyan}[zone]${c.reset} ${c.bold}${msg.playerName}${c.reset}: ${msg.text}`;
-      break;
-    case "system":
-      line = ` ${c.dim}[${time}]${c.reset} ${c.yellow}★${c.reset} ${msg.text}`;
-      break;
-    case "whisper":
-      line = ` ${c.dim}[${time}]${c.reset} ${c.magenta}→ ${msg.playerName} whispers${c.reset}: ${msg.text}`;
-      break;
+/**
+ * Render chat log into wrapped display lines, most recent at bottom.
+ * Each message gets a header line (timestamp + name) and wraps its text
+ * across multiple lines if needed, with continuation indent.
+ */
+function renderChatLines(chatLog: ChatMessage[], width: number, maxLines: number): string[] {
+  // Build all display lines from messages (newest last)
+  const allLines: string[] = [];
+
+  for (const msg of chatLog) {
+    const time = new Date(msg.timestamp).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: false });
+
+    let prefix: string;
+    let textColor = "";
+    switch (msg.type) {
+      case "proximity":
+        prefix = ` ${c.dim}[${time}]${c.reset} ${c.bold}${msg.playerName}${c.reset}: `;
+        break;
+      case "zone":
+        prefix = ` ${c.dim}[${time}]${c.reset} ${c.cyan}[zone]${c.reset} ${c.bold}${msg.playerName}${c.reset}: `;
+        break;
+      case "system":
+        prefix = ` ${c.dim}[${time}]${c.reset} ${c.yellow}★${c.reset} `;
+        break;
+      case "whisper":
+        prefix = ` ${c.dim}[${time}]${c.reset} ${c.magenta}→ ${msg.playerName} whispers${c.reset}: `;
+        textColor = c.magenta;
+        break;
+    }
+
+    const prefixLen = stripAnsi(prefix).length;
+    const textWidth = width - prefixLen;
+
+    if (textWidth <= 5) {
+      // Too narrow to wrap meaningfully — just truncate
+      const line = prefix + textColor + msg.text;
+      allLines.push(stripAnsi(line).length > width ? truncateAnsi(line, width) : line);
+      continue;
+    }
+
+    // Wrap the message text
+    const wrappedText = wrapPlainText(msg.text, textWidth);
+    // First line: prefix + first chunk
+    allLines.push(prefix + textColor + wrappedText[0]!);
+    // Continuation lines: indent to align with text start
+    const indent = " ".repeat(prefixLen);
+    for (let i = 1; i < wrappedText.length; i++) {
+      allLines.push(indent + textColor + wrappedText[i]!);
+    }
   }
-  // Truncate to fit within maxWidth if specified
-  if (maxWidth && stripAnsi(line).length > maxWidth) {
-    line = truncateAnsi(line, maxWidth);
+
+  // Take the last maxLines lines
+  return allLines.slice(-maxLines);
+}
+
+/** Word-wrap plain text (no ANSI) to fit within maxWidth characters. */
+function wrapPlainText(text: string, maxWidth: number): string[] {
+  if (text.length <= maxWidth) return [text];
+
+  const words = text.split(" ");
+  const lines: string[] = [];
+  let line = "";
+
+  for (const word of words) {
+    if (line.length + word.length + (line ? 1 : 0) > maxWidth) {
+      if (line) lines.push(line);
+      // Handle words longer than maxWidth
+      if (word.length > maxWidth) {
+        for (let i = 0; i < word.length; i += maxWidth) {
+          lines.push(word.slice(i, i + maxWidth));
+        }
+        line = "";
+      } else {
+        line = word;
+      }
+    } else {
+      line = line ? `${line} ${word}` : word;
+    }
   }
-  return line;
+  if (line) lines.push(line);
+  return lines.length > 0 ? lines : [""];
 }
 
 /** Truncate a string with ANSI codes to a visible width, preserving escape sequences. */
