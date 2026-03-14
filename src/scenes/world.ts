@@ -114,6 +114,7 @@ export function exit(ctx: SceneContext): void {
   currentLayout = null;
   exploredTiles = new Set();
   chatDisplayName = "";
+  cameraInitialized = false;
 }
 
 // ─── Game loop ────────────────────────────────────────────────────────────────
@@ -403,9 +404,40 @@ function changeFloor(state: GameState, delta: number): void {
 
 // ─── Camera ───────────────────────────────────────────────────────────────────
 
+let cameraInitialized = false;
+
 function updateCamera(state: GameState): void {
-  state.camera.x = state.player.worldX - Math.floor(currentLayout!.viewportW / 2);
-  state.camera.y = state.player.worldY - Math.floor(currentLayout!.viewportH / 2);
+  const vpW = currentLayout!.viewportW;
+  const vpH = currentLayout!.viewportH;
+
+  // On first call, center the camera on the player
+  if (!cameraInitialized) {
+    state.camera.x = state.player.worldX - Math.floor(vpW / 2);
+    state.camera.y = state.player.worldY - Math.floor(vpH / 2);
+    cameraInitialized = true;
+    return;
+  }
+
+  const marginX = Math.floor(vpW * 0.2);
+  const marginY = Math.floor(vpH * 0.2);
+
+  // Player position relative to current camera
+  const relX = state.player.worldX - state.camera.x;
+  const relY = state.player.worldY - state.camera.y;
+
+  // Adjust horizontally if player is in the outer 20%
+  if (relX < marginX) {
+    state.camera.x = state.player.worldX - marginX;
+  } else if (relX > vpW - marginX) {
+    state.camera.x = state.player.worldX - vpW + marginX;
+  }
+
+  // Adjust vertically if player is in the outer 20%
+  if (relY < marginY) {
+    state.camera.y = state.player.worldY - marginY;
+  } else if (relY > vpH - marginY) {
+    state.camera.y = state.player.worldY - vpH + marginY;
+  }
 }
 
 // ─── Exploration tracking ─────────────────────────────────────────────────────
