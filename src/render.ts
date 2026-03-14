@@ -110,16 +110,18 @@ export function renderPlayersToBuffer(
   state: GameState,
   layout: LayoutConfig = DEFAULT_LAYOUT,
 ): void {
-  const { camera, player, remotePlayers } = state;
+  const { camera, player, remotePlayers, tick } = state;
 
   // Render remote players
   for (const [, rp] of remotePlayers) {
     if (rp.z !== player.z) continue;
-    renderPlayerGlyph(buf, rp, camera, false, layout);
+    const isTyping = state.bubbles.some(b => b.playerId === rp.id && b.typing);
+    renderPlayerGlyph(buf, rp, camera, false, isTyping, tick, layout);
   }
 
   // Render local player on top
-  renderPlayerGlyph(buf, player, camera, true, layout);
+  const localTyping = state.inputMode === "chat";
+  renderPlayerGlyph(buf, player, camera, true, localTyping, tick, layout);
 }
 
 function renderPlayerGlyph(
@@ -127,6 +129,8 @@ function renderPlayerGlyph(
   p: PlayerState,
   camera: { x: number; y: number },
   isLocal: boolean,
+  isTyping: boolean,
+  tick: number,
   layout: LayoutConfig = DEFAULT_LAYOUT,
 ): void {
   const sx = p.worldX - camera.x;
@@ -137,7 +141,10 @@ function renderPlayerGlyph(
 
   // Render inline "@name" on the same row starting at the player's screen position
   const color = isLocal ? "\x1b[1m\x1b[97m" : p.color;
-  const label = p.glyph + p.name;
+  // When typing, show a blinking cursor glyph instead of @
+  const blinkOn = Math.floor(tick / 10) % 2 === 0;
+  const glyph = isTyping ? (blinkOn ? "█" : "▏") : p.glyph;
+  const label = glyph + p.name;
   for (let i = 0; i < label.length; i++) {
     const nx = sx + i;
     if (nx >= 0 && nx < VIEWPORT_W) {
@@ -730,19 +737,20 @@ function renderStackedFrame(state: GameState, layout: LayoutConfig): string {
     lines.push(`${c.cyan}║${c.reset}${serializeRow(buf[y]!)}${c.reset}${c.cyan}║${c.reset}`);
   }
 
-  // ── Chat divider ──
-  lines.push(`${c.cyan}╠${"═".repeat(COLS - 2)}╣${c.reset}`);
+  // ── Chat panel (skip on mobile — messages show as in-world bubbles) ──
+  if (CHAT_LINES > 0) {
+    lines.push(`${c.cyan}╠${"═".repeat(COLS - 2)}╣${c.reset}`);
 
-  // ── Chat history (with wrapping) ──
-  const chatWidth = COLS - 2;
-  const wrappedLines = renderChatLines(state.chatLog, chatWidth, CHAT_LINES, state);
-  for (let i = 0; i < CHAT_LINES; i++) {
-    const line = wrappedLines[i];
-    if (line !== undefined) {
-      const padLen = chatWidth - stripAnsi(line).length;
-      lines.push(`${c.cyan}║${c.reset}${line}${" ".repeat(Math.max(0, padLen))}${c.cyan}║${c.reset}`);
-    } else {
-      lines.push(`${c.cyan}║${" ".repeat(chatWidth)}${c.cyan}║${c.reset}`);
+    const chatWidth = COLS - 2;
+    const wrappedLines = renderChatLines(state.chatLog, chatWidth, CHAT_LINES, state);
+    for (let i = 0; i < CHAT_LINES; i++) {
+      const line = wrappedLines[i];
+      if (line !== undefined) {
+        const padLen = chatWidth - stripAnsi(line).length;
+        lines.push(`${c.cyan}║${c.reset}${line}${" ".repeat(Math.max(0, padLen))}${c.cyan}║${c.reset}`);
+      } else {
+        lines.push(`${c.cyan}║${" ".repeat(chatWidth)}${c.cyan}║${c.reset}`);
+      }
     }
   }
 

@@ -244,22 +244,45 @@ export function computeLayout(cols: number, rows: number, mobile: boolean = fals
     };
   }
 
-  // ─── Mobile / narrow stacked layout (unchanged) ───────────────────────────
-  const overhead = 7;
+  // ─── Mobile / narrow stacked layout ───────────────────────────────────────
   const viewportW = cols - 2;
 
+  if (mobile) {
+    // Mobile: no chat panel — messages show as in-world speech bubbles.
+    // Overhead: top border(1) + status(1) + divider(1) + divider(1) + input(1) + bottom border(1) = 6
+    const mobileOverhead = 6;
+    const viewportH = Math.max(4, rows - mobileOverhead);
+
+    return {
+      cols,
+      rows,
+      viewportW,
+      viewportH,
+      chatLines: 0,
+      statusRow: 1,
+      viewportStartRow: 3,
+      chatStartRow: 0, // no chat panel
+      inputRow: rows - 2,
+      mobile,
+      splitLayout: false,
+      sidebarW: 0,
+      mainW: viewportW,
+      infoPanelRows: 0,
+    };
+  }
+
+  // ─── Desktop stacked layout ───────────────────────────────────────────────
+  const overhead = 7;
   const contentRows = rows - overhead;
-  const minChat = mobile ? 2 : 4;
-  const chatLines = Math.max(minChat, Math.min(20, Math.floor(contentRows * 0.15)));
+  const chatLines = Math.max(4, Math.min(20, Math.floor(contentRows * 0.15)));
   let viewportH = contentRows - chatLines;
 
   const maxSquareH = Math.floor(viewportW * CHAR_ASPECT * 1.1);
   viewportH = Math.min(viewportH, maxSquareH);
 
-  const minVpH = mobile ? 4 : 10;
-  const clampedViewportH = Math.max(minVpH, viewportH);
+  const clampedViewportH = Math.max(10, viewportH);
 
-  const actualChatLines = Math.max(minChat, Math.max(chatLines, contentRows - clampedViewportH));
+  const actualChatLines = Math.max(4, Math.max(chatLines, contentRows - clampedViewportH));
 
   return {
     cols,
