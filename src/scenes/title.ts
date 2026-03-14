@@ -41,9 +41,11 @@ export function enter(ctx: SceneContext): void {
   keyHandler = (key: string) => {
     switch (key) {
       case "\r":  // Enter
-      case "\n":
-        ctx.navigate("world");
+      case "\n": {
+        const worldSlug = (typeof window !== "undefined" && (window as unknown as Record<string, string>).__bsBbsWorldSlug) || "lobby";
+        ctx.navigate("world", { worldSlug });
         break;
+      }
       case "h":
       case "H":
         ctx.navigate("help");

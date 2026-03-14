@@ -357,7 +357,8 @@ export function renderFrame(state: GameState, layout: LayoutConfig = DEFAULT_LAY
   const onlineCount = state.remotePlayers.size + 1;
   const clock = new Date().toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true }).toLowerCase();
 
-  const leftStatus = ` ${c.bold}${c.brightCyan}♦ BS-BBS${c.reset}  ${c.dim}${loc}${c.reset}`;
+  const worldLabel = state.worldSlug === "lobby" ? "" : ` ${c.yellow}[${state.worldSlug}]${c.reset}`;
+  const leftStatus = ` ${c.bold}${c.brightCyan}♦ BS-BBS${c.reset}${worldLabel}  ${c.dim}${loc}${c.reset}`;
   const rightStatus = `${c.dim}${lvl}${c.reset} ${c.yellow}${xpBar}${c.reset}  ${c.red}${hp}${c.reset}  ${c.dim}${clock}${c.reset}  ${c.green}${onlineCount} online${c.reset} `;
   const statusPadding = COLS - 2 - stripAnsi(leftStatus).length - stripAnsi(rightStatus).length;
   lines.push(`${c.cyan}║${c.reset}${leftStatus}${" ".repeat(Math.max(0, statusPadding))}${rightStatus}${c.cyan}║${c.reset}`);

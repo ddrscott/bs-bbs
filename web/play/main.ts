@@ -167,6 +167,18 @@ const ctx: SceneContext = {
   layout: currentLayout,
 };
 
+// ─── World slug extraction ────────────────────────────────────────────────────
+
+function getWorldSlug(): string {
+  const path = window.location.pathname;
+  const match = path.match(/^\/w\/([a-z0-9][a-z0-9-]{1,30}[a-z0-9])$/);
+  if (match) return match[1]!;
+  return "lobby";
+}
+
+/** Expose world slug so title scene can pass it through to world scene. */
+(window as unknown as Record<string, string>).__bsBbsWorldSlug = getWorldSlug();
+
 // ─── Start ────────────────────────────────────────────────────────────────────
 
 navigate("title");

@@ -9,13 +9,14 @@ export interface NetClient {
 export function createNetClient(
   state: GameState,
   onMessage: (msg: ServerMessage) => void,
+  worldSlug: string = "lobby",
 ): NetClient {
   let ws: WebSocket | null = null;
   let pingInterval: ReturnType<typeof setInterval> | null = null;
 
   function connect() {
     const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-    const wsUrl = `${protocol}//${window.location.host}/ws`;
+    const wsUrl = `${protocol}//${window.location.host}/ws?world=${encodeURIComponent(worldSlug)}`;
 
     try {
       ws = new WebSocket(wsUrl);

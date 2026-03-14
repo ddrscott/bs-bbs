@@ -2,6 +2,7 @@ import WebSocket from "ws";
 import type { ClientMessage, ServerMessage, PlayerState } from "../src/types.js";
 import { CHUNK_SIZE } from "../src/types.js";
 import { generateChunk } from "../src/world/chunk.js";
+import { worldSeedFromSlug } from "../src/types.js";
 
 // ─── Bot Personas ─────────────────────────────────────────────────────────────
 
@@ -188,11 +189,11 @@ interface BotInstance {
   moveTarget: { x: number; y: number } | null;
   chatCooldown: number;
   connected: boolean;
+  worldSlug: string;
+  worldSeed: number;
 }
 
-const WORLD_SEED = 12345;
-
-function createBot(persona: BotPersona, spawnX: number, spawnY: number): BotInstance {
+function createBot(persona: BotPersona, spawnX: number, spawnY: number, worldSlug: string = "lobby"): BotInstance {
   return {
     persona,
     player: {
@@ -217,6 +218,8 @@ function createBot(persona: BotPersona, spawnX: number, spawnY: number): BotInst
     moveTarget: null,
     chatCooldown: randomInt(5000, 15000),
     connected: false,
+    worldSlug,
+    worldSeed: worldSeedFromSlug(worldSlug),
   };
 }
 
@@ -230,10 +233,10 @@ function randomPick<T>(arr: readonly T[]): T {
 
 // ─── Bot AI ───────────────────────────────────────────────────────────────────
 
-function isTileWalkable(worldX: number, worldY: number, z: number): boolean {
+function isTileWalkable(worldX: number, worldY: number, z: number, seed: number): boolean {
   const cx = Math.floor(worldX / CHUNK_SIZE);
   const cy = Math.floor(worldY / CHUNK_SIZE);
-  const chunk = generateChunk(WORLD_SEED, cx, cy, z);
+  const chunk = generateChunk(seed, cx, cy, z);
   const lx = ((worldX % CHUNK_SIZE) + CHUNK_SIZE) % CHUNK_SIZE;
   const ly = ((worldY % CHUNK_SIZE) + CHUNK_SIZE) % CHUNK_SIZE;
   const tile = chunk.tiles[ly]?.[lx];
@@ -243,7 +246,7 @@ function isTileWalkable(worldX: number, worldY: number, z: number): boolean {
 function tryMoveBot(bot: BotInstance, dx: number, dy: number): boolean {
   const newX = bot.player.worldX + dx;
   const newY = bot.player.worldY + dy;
-  if (isTileWalkable(newX, newY, bot.player.z)) {
+  if (isTileWalkable(newX, newY, bot.player.z, bot.worldSeed)) {
     bot.player.worldX = newX;
     bot.player.worldY = newY;
     return true;
@@ -316,7 +319,7 @@ function generateChat(bot: BotInstance): string {
 // ─── Bot Connection ───────────────────────────────────────────────────────────
 
 function connectBot(bot: BotInstance, port: number): void {
-  const ws = new WebSocket(`ws://localhost:${port}`);
+  const ws = new WebSocket(`ws://localhost:${port}?world=${encodeURIComponent(bot.worldSlug)}`);
   bot.ws = ws;
 
   ws.on("open", () => {
@@ -472,8 +475,9 @@ function runBotLoop(bot: BotInstance): void {
 // ─── Main ─────────────────────────────────────────────────────────────────────
 
 const PORT = parseInt(process.argv[2] ?? "3001", 10);
+const WORLD_SLUG = process.argv[3] ?? "lobby";
 
-console.log(`[BOT] Starting ${PERSONAS.length} AI personas...`);
+console.log(`[BOT] Starting ${PERSONAS.length} AI personas in world "${WORLD_SLUG}"...`);
 
 // Spawn bots near the plaza so they're visible to new players
 const spawnPoints = [
@@ -489,7 +493,7 @@ const bots: BotInstance[] = [];
 for (let i = 0; i < PERSONAS.length; i++) {
   const persona = PERSONAS[i]!;
   const spawn = spawnPoints[i % spawnPoints.length]!;
-  const bot = createBot(persona, spawn.x, spawn.y);
+  const bot = createBot(persona, spawn.x, spawn.y, WORLD_SLUG);
   bots.push(bot);
 
   // Stagger connections

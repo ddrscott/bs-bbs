@@ -1,14 +1,18 @@
 import { defineConfig, type Plugin } from "vite";
 import { resolve } from "path";
 
-/** Rewrite /play to /play/ so Vite dev server finds play/index.html */
-function trailingSlashPlugin(): Plugin {
+/** Rewrite /play to /play/ and serve play/index.html for /w/* paths */
+function routingPlugin(): Plugin {
   return {
-    name: "trailing-slash",
+    name: "bs-bbs-routing",
     configureServer(server) {
       server.middlewares.use((req, _res, next) => {
         if (req.url === "/play") {
           req.url = "/play/";
+        }
+        // Serve play/index.html for /w/$slug paths (dev server)
+        if (req.url && /^\/w\/[a-z0-9][a-z0-9-]{1,30}[a-z0-9]\/?(\?.*)?$/.test(req.url)) {
+          req.url = "/play/index.html";
         }
         next();
       });
@@ -18,7 +22,7 @@ function trailingSlashPlugin(): Plugin {
 
 export default defineConfig({
   root: resolve(__dirname),
-  plugins: [trailingSlashPlugin()],
+  plugins: [routingPlugin()],
   build: {
     outDir: resolve(__dirname, "dist"),
     emptyOutDir: true,

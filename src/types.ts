@@ -117,6 +117,19 @@ export interface GameState {
   tick: number;
   showMinimap: boolean;
   worldSeed: number;
+  worldSlug: string;
+}
+
+// ─── World seed derivation ───────────────────────────────────────────────────
+
+/** Derive a deterministic numeric seed from a world slug (FNV-1a hash). */
+export function worldSeedFromSlug(slug: string): number {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < slug.length; i++) {
+    hash ^= slug.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return hash >>> 0;
 }
 
 // ─── Scene ────────────────────────────────────────────────────────────────────

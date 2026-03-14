@@ -1,5 +1,5 @@
 import type { SceneContext, GameState, PlayerState, InputMode, ChatMessage, Bubble, ServerMessage, LayoutConfig } from "../types.js";
-import { CHUNK_SIZE } from "../types.js";
+import { CHUNK_SIZE, worldSeedFromSlug } from "../types.js";
 import { renderFrame, hideCursor } from "../render.js";
 import { updateChunks, getBiome, getBuildingName } from "../world/chunk.js";
 import { movePlayer } from "../player/movement.js";
@@ -21,8 +21,10 @@ const TICK_MS = 50; // 20 FPS
 const PROXIMITY_RADIUS = 30;
 
 export function enter(ctx: SceneContext, data?: unknown): void {
-  const playerName = (data as { name?: string })?.name ?? `player_${Math.random().toString(36).slice(2, 6)}`;
-  const worldSeed = 12345; // Shared seed for all players
+  const sceneData = data as { name?: string; worldSlug?: string } | undefined;
+  const playerName = sceneData?.name ?? `player_${Math.random().toString(36).slice(2, 6)}`;
+  const worldSlug = sceneData?.worldSlug ?? "lobby";
+  const worldSeed = worldSeedFromSlug(worldSlug);
 
   // Spawn at the plaza center (chunk 0,0 center = world 32,32)
   // The plaza is a wide open area with guaranteed walkable tiles
@@ -54,6 +56,7 @@ export function enter(ctx: SceneContext, data?: unknown): void {
     tick: 0,
     showMinimap: true,
     worldSeed,
+    worldSlug,
   };
 
   // Store layout
@@ -463,7 +466,7 @@ function addSystemMessage(state: GameState, text: string): void {
 function connectToServer(state: GameState): void {
   netClient = createNetClient(state, (msg: ServerMessage) => {
     handleServerMessage(state, msg);
-  });
+  }, state.worldSlug);
 }
 
 function handleServerMessage(state: GameState, msg: ServerMessage): void {
