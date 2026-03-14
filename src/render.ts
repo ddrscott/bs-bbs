@@ -626,17 +626,7 @@ function renderInfoPanel(state: GameState, width: number, rows: number): string[
 
 // ─── Status bar builder ────────────────────────────────────────────────────
 
-function renderStatusBar(state: GameState, width: number, layout?: LayoutConfig): string {
-  // On mobile in chat mode, show typing input in the status bar (always visible above keyboard)
-  if (layout?.mobile && state.inputMode === "chat") {
-    const maxInput = width - 8;
-    const visibleInput = state.chatInput.length > maxInput
-      ? state.chatInput.slice(state.chatInput.length - maxInput)
-      : state.chatInput;
-    const content = ` ${c.dim}say:${c.reset} ${c.bold}${visibleInput}${c.reset}\u2588`;
-    return padLine(content, width);
-  }
-
+function renderStatusBar(state: GameState, width: number, _layout?: LayoutConfig): string {
   const playerCx = Math.floor(state.player.worldX / CHUNK_SIZE);
   const playerCy = Math.floor(state.player.worldY / CHUNK_SIZE);
   const biome = getBiome(playerCx, playerCy);
