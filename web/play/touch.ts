@@ -5,8 +5,8 @@
  * so the rest of the game is completely unaware of touch input.
  *
  * Gestures:
- *   Virtual joystick (left half)  → arrow keys (continuous while held)
- *   Tap (right half)              → "e" (interact)
+ *   Drag anywhere                 → virtual joystick (arrow keys, continuous)
+ *   Tap anywhere                  → "e" (interact)
  *   Two-finger tap                → "/" (open chat)
  *   Pinch                         → zoom (adjusts font size)
  */
@@ -47,7 +47,7 @@ export function createTouchController(opts: TouchOptions): TouchController {
   let moveTimer: ReturnType<typeof setInterval> | null = null;
   let currentMoveKey: string | null = null;
 
-  // ─── Tap state (right side) ──────────────────────────────────────
+  // ─── Tap state ──────────────────────────────────────────────────
   let tapTouchId: number | null = null;
   let tapStartX = 0;
   let tapStartY = 0;
@@ -186,22 +186,19 @@ export function createTouchController(opts: TouchOptions): TouchController {
     if (touchCount !== 1) { e.preventDefault(); return; }
 
     const touch = e.changedTouches[0]!;
-    const screenMidX = window.innerWidth / 2;
 
-    if (touch.clientX < screenMidX) {
-      // Left half → joystick
-      joystickActive = true;
-      joystickTouchId = touch.identifier;
-      joystickOriginX = touch.clientX;
-      joystickOriginY = touch.clientY;
-      createJoystickUI(touch.clientX, touch.clientY);
-    } else {
-      // Right half → tap zone (interact, chat)
-      tapTouchId = touch.identifier;
-      tapStartX = touch.clientX;
-      tapStartY = touch.clientY;
-      tapStartTime = Date.now();
-    }
+    // Any single touch starts both a joystick and a potential tap.
+    // If the finger lifts quickly without moving, it's a tap.
+    // If the finger drags, it's a joystick.
+    joystickActive = true;
+    joystickTouchId = touch.identifier;
+    joystickOriginX = touch.clientX;
+    joystickOriginY = touch.clientY;
+
+    tapTouchId = touch.identifier;
+    tapStartX = touch.clientX;
+    tapStartY = touch.clientY;
+    tapStartTime = Date.now();
 
     e.preventDefault();
   }
@@ -232,9 +229,12 @@ export function createTouchController(opts: TouchOptions): TouchController {
       const dy = touch.clientY - joystickOriginY;
       const d = Math.sqrt(dx * dx + dy * dy);
 
-      updateJoystickKnob(dx, dy);
-
       if (d > JOYSTICK_DEADZONE) {
+        // Show joystick UI on first drag past deadzone
+        if (!joystickBase) {
+          createJoystickUI(joystickOriginX, joystickOriginY);
+        }
+        updateJoystickKnob(dx, dy);
         const key = directionKey(dx, dy);
         startMoving(key);
       } else {
@@ -259,26 +259,23 @@ export function createTouchController(opts: TouchOptions): TouchController {
     for (let i = 0; i < e.changedTouches.length; i++) {
       const touch = e.changedTouches[i]!;
 
-      // Joystick released
       if (touch.identifier === joystickTouchId) {
+        const elapsed = Date.now() - tapStartTime;
+        const d = dist(tapStartX, tapStartY, touch.clientX, touch.clientY);
+        const wasDragging = currentMoveKey !== null;
+
+        // Stop joystick
         joystickActive = false;
         joystickTouchId = null;
         stopMoving();
         removeJoystickUI();
-      }
 
-      // Tap zone released
-      if (touch.identifier === tapTouchId) {
-        const elapsed = Date.now() - tapStartTime;
-        const d = dist(tapStartX, tapStartY, touch.clientX, touch.clientY);
-
-        if (d < TAP_MAX_MOVE && elapsed < TAP_MAX_MS) {
-          // Two-finger tap → chat
+        // If finger barely moved and was quick, it's a tap
+        if (!wasDragging && d < TAP_MAX_MOVE && elapsed < TAP_MAX_MS) {
           if (touchCount >= 2) {
-            onInput("/");
+            onInput("/");   // Two-finger tap → chat
           } else {
-            // Single tap → interact
-            onInput("e");
+            onInput("e");   // Single tap → interact
           }
         }
 
