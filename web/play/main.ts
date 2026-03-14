@@ -9,7 +9,7 @@ import * as titleScene from "../../src/scenes/title.js";
 import * as helpScene from "../../src/scenes/help.js";
 import * as nameScene from "../../src/scenes/name.js";
 import * as worldScene from "../../src/scenes/world.js";
-import { createTouchController, type TouchController } from "./touch.js";
+import { createTouchController } from "./touch.js";
 
 // ─── Mobile detection ────────────────────────────────────────────────────────
 
@@ -19,8 +19,8 @@ const isMobile = /Android|iPhone|iPad|iPod|webOS/i.test(navigator.userAgent)
 // ─── Font & layout configuration ─────────────────────────────────────────────
 
 const BASE_FONT_SIZE = isMobile ? 10 : 14; // Smaller font on mobile for more columns
-const MIN_FONT_SIZE = 6;
-const MAX_FONT_SIZE = 24;
+const FONT_MIN = 6;
+const FONT_MAX = 24;
 let currentFontSize = BASE_FONT_SIZE;
 
 function computeSize(): { cols: number; rows: number; fontSize: number } {
@@ -129,18 +129,16 @@ term.onData((data) => {
 
 // ─── Touch controls (mobile) ─────────────────────────────────────────────────
 
-let touchCtrl: TouchController | null = null;
-
 function initTouch(): void {
   const el = document.getElementById("terminal")!;
 
-  touchCtrl = createTouchController({
+  createTouchController({
     element: el,
     onInput(key: string) {
       inputEmitter.emit(key);
     },
     onZoom(delta: number) {
-      currentFontSize = Math.max(MIN_FONT_SIZE, Math.min(MAX_FONT_SIZE, currentFontSize + delta));
+      currentFontSize = Math.max(FONT_MIN, Math.min(FONT_MAX, currentFontSize + delta));
       handleResize();
     },
   });
