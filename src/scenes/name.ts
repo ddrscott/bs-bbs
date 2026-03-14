@@ -106,14 +106,14 @@ function render(ctx: SceneContext): void {
   lines.push(bLine("", COLS));
 
   // The question — not "registration", just a friendly ask
-  const boxW = 40;
-  const boxLeft = Math.max(3, Math.floor((COLS - 2 - boxW) / 2));
+  const boxW = Math.min(40, COLS - 6); // fit within narrow terminals
+  const boxLeft = Math.max(1, Math.floor((COLS - 2 - boxW) / 2));
   const pad = " ".repeat(boxLeft);
 
   lines.push(bLine(`${pad}${c.cyan}┌${"─".repeat(boxW - 2)}┐${c.reset}`, COLS));
   lines.push(bLine(`${pad}${c.cyan}│${c.reset}${" ".repeat(boxW - 2)}${c.cyan}│${c.reset}`, COLS));
 
-  const question = "What should people call you?";
+  const question = boxW >= 34 ? "What should people call you?" : "Your name?";
   const qPad = Math.max(0, boxW - 4 - question.length);
   lines.push(bLine(`${pad}${c.cyan}│${c.reset}  ${c.white}${question}${c.reset}${" ".repeat(qPad)}${c.cyan}│${c.reset}`, COLS));
 
@@ -133,7 +133,7 @@ function render(ctx: SceneContext): void {
     const tagPad = Math.max(0, boxW - 4 - tag.length);
     lines.push(bLine(`${pad}${c.cyan}│${c.reset}  ${c.dim}${c.green}${tag}${c.reset}${" ".repeat(tagPad)}${c.cyan}│${c.reset}`, COLS));
   } else {
-    const hint = "letters, numbers, underscores";
+    const hint = boxW >= 36 ? "letters, numbers, underscores" : "a-z, 0-9, _";
     const hintPad = Math.max(0, boxW - 4 - hint.length);
     lines.push(bLine(`${pad}${c.cyan}│${c.reset}  ${c.dim}${hint}${c.reset}${" ".repeat(hintPad)}${c.cyan}│${c.reset}`, COLS));
   }

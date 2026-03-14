@@ -170,8 +170,8 @@ export interface LayoutConfig {
 const CHAR_ASPECT = 0.6;
 
 /** Minimum terminal size */
-const MIN_COLS = 80;
-const MIN_ROWS = 24;
+const MIN_COLS = 40;
+const MIN_ROWS = 16;
 
 /**
  * Compute terminal cols/rows from window dimensions and a target font size.
@@ -202,9 +202,10 @@ export function computeLayout(cols: number, rows: number, mobile: boolean = fals
   const overhead = 7;
   const viewportW = cols - 2; // minus left/right borders
 
-  // Chat gets a proportional share — roughly 15% of available content rows, min 4, max 20
+  // Chat gets a proportional share — roughly 15% of available content rows, min 2 (mobile) or 4, max 20
   const contentRows = rows - overhead;
-  const chatLines = Math.max(4, Math.min(20, Math.floor(contentRows * 0.15)));
+  const minChat = mobile ? 2 : 4;
+  const chatLines = Math.max(minChat, Math.min(20, Math.floor(contentRows * 0.15)));
   let viewportH = contentRows - chatLines;
 
   // Keep the viewport visually square-ish.
@@ -214,11 +215,12 @@ export function computeLayout(cols: number, rows: number, mobile: boolean = fals
   const maxSquareH = Math.floor(viewportW * CHAR_ASPECT * 1.1);
   viewportH = Math.min(viewportH, maxSquareH);
 
-  // Clamp viewport to ensure it's positive
-  const clampedViewportH = Math.max(10, viewportH);
+  // Clamp viewport to ensure it's positive (lower min on mobile)
+  const minVpH = mobile ? 4 : 10;
+  const clampedViewportH = Math.max(minVpH, viewportH);
 
   // Recalculate chat lines from remaining space (viewport cap may free rows)
-  const actualChatLines = Math.max(chatLines, contentRows - clampedViewportH);
+  const actualChatLines = Math.max(minChat, Math.max(chatLines, contentRows - clampedViewportH));
 
   const statusRow = 1;
   const viewportStartRow = 3;

@@ -378,17 +378,38 @@ export function renderFrame(state: GameState, layout: LayoutConfig = DEFAULT_LAY
   } else {
     loc = "Street";
   }
-  const lvl = `Lv.${state.player.level}`;
-  const xpBar = renderBar(state.player.xp, xpForLevel(state.player.level), 10);
-  const hp = "♥".repeat(Math.ceil(state.player.hp / 20));
   const onlineCount = state.remotePlayers.size + 1;
-  const clock = new Date().toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true }).toLowerCase();
 
-  const worldLabel = state.worldSlug === "lobby" ? "" : ` ${c.yellow}[${state.worldSlug}]${c.reset}`;
-  const leftStatus = ` ${c.bold}${c.brightCyan}♦ BS-BBS${c.reset}${worldLabel}  ${c.dim}${loc}${c.reset}`;
-  const rightStatus = `${c.dim}${lvl}${c.reset} ${c.yellow}${xpBar}${c.reset}  ${c.red}${hp}${c.reset}  ${c.dim}${clock}${c.reset}  ${c.green}${onlineCount} online${c.reset} `;
-  const statusPadding = COLS - 2 - stripAnsi(leftStatus).length - stripAnsi(rightStatus).length;
-  lines.push(`${c.cyan}║${c.reset}${leftStatus}${" ".repeat(Math.max(0, statusPadding))}${rightStatus}${c.cyan}║${c.reset}`);
+  // Adaptive status bar: compact for narrow terminals (mobile)
+  const innerW = COLS - 2;
+  let statusContent: string;
+  if (innerW < 60) {
+    // Compact: "♦ loc  N on"
+    const shortLoc = loc.length > innerW - 14 ? loc.slice(0, innerW - 17) + "..." : loc;
+    statusContent = ` ${c.bold}${c.brightCyan}♦${c.reset} ${c.dim}${shortLoc}${c.reset}`;
+    const rightCompact = `${c.green}${onlineCount}on${c.reset} `;
+    const compactPad = innerW - stripAnsi(statusContent).length - stripAnsi(rightCompact).length;
+    statusContent += " ".repeat(Math.max(1, compactPad)) + rightCompact;
+  } else {
+    const lvl = `Lv.${state.player.level}`;
+    const xpBar = renderBar(state.player.xp, xpForLevel(state.player.level), 10);
+    const hp = "♥".repeat(Math.ceil(state.player.hp / 20));
+    const clock = new Date().toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true }).toLowerCase();
+    const worldLabel = state.worldSlug === "lobby" ? "" : ` ${c.yellow}[${state.worldSlug}]${c.reset}`;
+    const leftStatus = ` ${c.bold}${c.brightCyan}♦ BS-BBS${c.reset}${worldLabel}  ${c.dim}${loc}${c.reset}`;
+    const rightStatus = `${c.dim}${lvl}${c.reset} ${c.yellow}${xpBar}${c.reset}  ${c.red}${hp}${c.reset}  ${c.dim}${clock}${c.reset}  ${c.green}${onlineCount} online${c.reset} `;
+    const statusPadding = innerW - stripAnsi(leftStatus).length - stripAnsi(rightStatus).length;
+    statusContent = leftStatus + " ".repeat(Math.max(0, statusPadding)) + rightStatus;
+  }
+  // Ensure status fits exactly within innerW
+  if (stripAnsi(statusContent).length > innerW) {
+    statusContent = truncateAnsi(statusContent, innerW);
+  }
+  const statusVisLen = stripAnsi(statusContent).length;
+  if (statusVisLen < innerW) {
+    statusContent += " ".repeat(innerW - statusVisLen);
+  }
+  lines.push(`${c.cyan}║${c.reset}${statusContent}${c.cyan}║${c.reset}`);
 
   // ── Divider ──
   lines.push(`${c.cyan}╠${"═".repeat(COLS - 2)}╣${c.reset}`);
@@ -412,7 +433,7 @@ export function renderFrame(state: GameState, layout: LayoutConfig = DEFAULT_LAY
   for (let i = 0; i < CHAT_LINES; i++) {
     const msg = recentChat[i];
     if (msg) {
-      const line = formatChatMessage(msg);
+      const line = formatChatMessage(msg, COLS - 2);
       const padLen = COLS - 2 - stripAnsi(line).length;
       lines.push(`${c.cyan}║${c.reset}${line}${" ".repeat(Math.max(0, padLen))}${c.cyan}║${c.reset}`);
     } else {
@@ -426,7 +447,12 @@ export function renderFrame(state: GameState, layout: LayoutConfig = DEFAULT_LAY
   // ── Input line — nearby items or platform hints ──
   let inputLine: string;
   if (state.inputMode === "chat") {
-    inputLine = ` ${c.dim}say:${c.reset} ${c.bold}${state.chatInput}${c.reset}█`;
+    // Truncate chat input to fit: "say: " (5) + cursor (1) + border (2) = 8 overhead
+    const maxInput = COLS - 2 - 7;
+    const visibleInput = state.chatInput.length > maxInput
+      ? state.chatInput.slice(state.chatInput.length - maxInput)
+      : state.chatInput;
+    inputLine = ` ${c.dim}say:${c.reset} ${c.bold}${visibleInput}${c.reset}█`;
   } else {
     const nearby = getNearbyItems(state);
     if (nearby.length > 0) {
@@ -449,6 +475,10 @@ export function renderFrame(state: GameState, layout: LayoutConfig = DEFAULT_LAY
     } else {
       inputLine = ` ${c.dim}press ${c.reset}/${c.dim} to say something${c.reset}`;
     }
+  }
+  // Truncate input line to fit within border
+  if (stripAnsi(inputLine).length > COLS - 2) {
+    inputLine = truncateAnsi(inputLine, COLS - 2);
   }
   const inputPad = COLS - 2 - stripAnsi(inputLine).length;
   lines.push(`${c.cyan}║${c.reset}${inputLine}${" ".repeat(Math.max(0, inputPad))}${c.cyan}║${c.reset}`);
@@ -474,16 +504,52 @@ function xpForLevel(level: number): number {
   return level * level * 20 + 80;
 }
 
-function formatChatMessage(msg: ChatMessage): string {
+function formatChatMessage(msg: ChatMessage, maxWidth?: number): string {
   const time = new Date(msg.timestamp).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: false });
+  let line: string;
   switch (msg.type) {
     case "proximity":
-      return ` ${c.dim}[${time}]${c.reset} ${c.bold}${msg.playerName}${c.reset}: ${msg.text}`;
+      line = ` ${c.dim}[${time}]${c.reset} ${c.bold}${msg.playerName}${c.reset}: ${msg.text}`;
+      break;
     case "zone":
-      return ` ${c.dim}[${time}]${c.reset} ${c.cyan}[zone]${c.reset} ${c.bold}${msg.playerName}${c.reset}: ${msg.text}`;
+      line = ` ${c.dim}[${time}]${c.reset} ${c.cyan}[zone]${c.reset} ${c.bold}${msg.playerName}${c.reset}: ${msg.text}`;
+      break;
     case "system":
-      return ` ${c.dim}[${time}]${c.reset} ${c.yellow}★${c.reset} ${msg.text}`;
+      line = ` ${c.dim}[${time}]${c.reset} ${c.yellow}★${c.reset} ${msg.text}`;
+      break;
     case "whisper":
-      return ` ${c.dim}[${time}]${c.reset} ${c.magenta}→ ${msg.playerName} whispers${c.reset}: ${msg.text}`;
+      line = ` ${c.dim}[${time}]${c.reset} ${c.magenta}→ ${msg.playerName} whispers${c.reset}: ${msg.text}`;
+      break;
   }
+  // Truncate to fit within maxWidth if specified
+  if (maxWidth && stripAnsi(line).length > maxWidth) {
+    line = truncateAnsi(line, maxWidth);
+  }
+  return line;
+}
+
+/** Truncate a string with ANSI codes to a visible width, preserving escape sequences. */
+function truncateAnsi(str: string, maxVisible: number): string {
+  let visible = 0;
+  let result = "";
+  let i = 0;
+  while (i < str.length && visible < maxVisible) {
+    if (str[i] === "\x1b") {
+      // Consume the entire escape sequence
+      const seqStart = i;
+      i++; // skip \x1b
+      if (i < str.length && str[i] === "[") {
+        i++; // skip [
+        while (i < str.length && str[i] !== "m") i++;
+        if (i < str.length) i++; // skip m
+      }
+      result += str.slice(seqStart, i);
+    } else {
+      result += str[i];
+      visible++;
+      i++;
+    }
+  }
+  result += c.reset;
+  return result;
 }

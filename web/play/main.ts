@@ -36,7 +36,10 @@ function currentFontSize(): number {
 
 function computeSize(): { cols: number; rows: number; fontSize: number } {
   const fontSize = currentFontSize();
-  const { cols, rows } = computeTerminalSize(window.innerWidth, window.innerHeight, fontSize);
+  // Use visualViewport when available — it accounts for virtual keyboard on mobile
+  const vpWidth = window.visualViewport?.width ?? window.innerWidth;
+  const vpHeight = window.visualViewport?.height ?? window.innerHeight;
+  const { cols, rows } = computeTerminalSize(vpWidth, vpHeight, fontSize);
   return { cols, rows, fontSize };
 }
 
@@ -108,7 +111,15 @@ function handleResize() {
 }
 
 window.addEventListener("resize", handleResize);
-window.visualViewport?.addEventListener("resize", handleResize);
+// On mobile, visualViewport resize fires when virtual keyboard appears/disappears
+window.visualViewport?.addEventListener("resize", () => {
+  // Also adjust terminal container to match visual viewport (avoids keyboard overlap)
+  const termEl = document.getElementById("terminal");
+  if (termEl && window.visualViewport) {
+    termEl.style.height = `${window.visualViewport.height}px`;
+  }
+  handleResize();
+});
 
 // ─── Input emitter ────────────────────────────────────────────────────────────
 
@@ -164,6 +175,8 @@ initTouch();
 // physical keyboard, and Enter sends the message.
 
 let chatOverlay: HTMLInputElement | null = null;
+/** Current overlay mode: "chat" sends all chars + Enter; "name" streams chars live. */
+let overlayMode: "chat" | "name" = "chat";
 
 function createChatOverlay(): void {
   if (chatOverlay) return;
@@ -198,23 +211,40 @@ function createChatOverlay(): void {
   input.addEventListener("keydown", (e) => {
     if (e.key === "Enter") {
       e.preventDefault();
-      const text = input.value.trim();
-      if (text) {
-        // Send each character then Enter — the game's chat handler expects
-        // individual chars followed by \r
-        for (const ch of text) {
-          inputEmitter.emit(ch);
-        }
+      if (overlayMode === "name") {
+        // Name mode: Enter confirms the name
         inputEmitter.emit("\r");
+        input.value = "";
+        hideChatOverlay();
+      } else {
+        const text = input.value.trim();
+        if (text) {
+          // Send each character then Enter — the game's chat handler expects
+          // individual chars followed by \r
+          for (const ch of text) {
+            inputEmitter.emit(ch);
+          }
+          inputEmitter.emit("\r");
+        }
+        input.value = "";
+        hideChatOverlay();
       }
-      input.value = "";
-      hideChatOverlay();
     } else if (e.key === "Escape") {
       e.preventDefault();
       input.value = "";
-      inputEmitter.emit("\x1b"); // escape to cancel chat
+      inputEmitter.emit("\x1b"); // escape to cancel
       hideChatOverlay();
     }
+  });
+
+  // In name mode, stream characters live so the name screen renders them
+  input.addEventListener("input", () => {
+    if (overlayMode !== "name") return;
+    // The name screen builds its own `currentName` from individual char events.
+    // We need to diff what changed. Simplest: clear game-side name and replay.
+    // Send a clear (many backspaces) then the current value.
+    // But that's hacky. Instead, track what the game has vs what the input has.
+    syncNameInput(input.value);
   });
 
   // Prevent touch events on the input from being captured by the touch controller
@@ -226,9 +256,52 @@ function createChatOverlay(): void {
   chatOverlay = input;
 }
 
-function showChatOverlay(): void {
+/** Track what the game-side name handler has received so we can diff. */
+let lastSyncedName = "";
+
+function syncNameInput(currentValue: string): void {
+  // Delete chars that were removed
+  while (lastSyncedName.length > currentValue.length) {
+    inputEmitter.emit("\x7f"); // backspace
+    lastSyncedName = lastSyncedName.slice(0, -1);
+  }
+  // Add chars that were added
+  while (lastSyncedName.length < currentValue.length) {
+    const nextChar = currentValue[lastSyncedName.length]!;
+    inputEmitter.emit(nextChar);
+    lastSyncedName += nextChar;
+  }
+  // Handle mid-string edits (user moved cursor): clear and replay
+  if (lastSyncedName !== currentValue) {
+    // Clear all
+    for (let i = 0; i < lastSyncedName.length; i++) {
+      inputEmitter.emit("\x7f");
+    }
+    // Replay
+    for (const ch of currentValue) {
+      inputEmitter.emit(ch);
+    }
+    lastSyncedName = currentValue;
+  }
+}
+
+function showChatOverlay(mode: "chat" | "name" = "chat"): void {
   if (!chatOverlay) createChatOverlay();
   if (!chatOverlay) return;
+  overlayMode = mode;
+  if (mode === "name") {
+    chatOverlay.placeholder = "Your name...";
+    chatOverlay.enterKeyHint = "done";
+    chatOverlay.maxLength = 16;
+    chatOverlay.pattern = "[a-zA-Z0-9_]+";
+    lastSyncedName = "";
+  } else {
+    chatOverlay.placeholder = "Say something...";
+    chatOverlay.enterKeyHint = "send";
+    chatOverlay.maxLength = 500;
+    chatOverlay.pattern = "";
+  }
+  chatOverlay.value = "";
   chatOverlay.style.display = "block";
   chatOverlay.focus();
 }
@@ -277,7 +350,7 @@ function createMobileChatButton(): void {
     e.stopPropagation();
     // Enter chat mode in-game, then show the overlay for typing
     inputEmitter.emit("/");
-    showChatOverlay();
+    showChatOverlay("chat");
   });
 
   // Prevent touch from propagating to game touch controller
@@ -309,6 +382,7 @@ function writeFrame(data: string): void {
 
 function navigate(scene: string, data?: unknown): void {
   currentScene?.exit(ctx);
+  hideChatOverlay();
   currentSceneName = scene;
   currentSceneData = data;
   writeFrame("\x1b[2J\x1b[H");
@@ -319,6 +393,12 @@ function navigate(scene: string, data?: unknown): void {
   }
   currentScene = target;
   target.enter(ctx, data);
+
+  // On mobile, auto-show the text input for the name scene
+  if (isMobile && scene === "name") {
+    // Small delay to let the scene render first
+    setTimeout(() => showChatOverlay("name"), 300);
+  }
 }
 
 function cleanup(): void {
