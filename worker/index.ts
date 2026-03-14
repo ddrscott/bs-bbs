@@ -33,11 +33,10 @@ export default {
       return Response.json({ status: "ok", game: "bs-bbs" });
     }
 
-    // Serve static assets (SPA fallback for /w/* and /play*)
-    if (url.pathname.startsWith("/w/") || url.pathname.startsWith("/play")) {
-      // Rewrite to serve play/index.html for SPA routes
-      const playUrl = new URL("/play/index.html", url.origin);
-      return env.ASSETS.fetch(new Request(playUrl, request));
+    // SPA fallback: /w/* and /play* serve play/index.html
+    if (url.pathname.startsWith("/w/") || (url.pathname.startsWith("/play") && !url.pathname.includes("."))) {
+      url.pathname = "/play/index.html";
+      return env.ASSETS.fetch(new Request(url.toString(), { headers: request.headers }));
     }
 
     return env.ASSETS.fetch(request);

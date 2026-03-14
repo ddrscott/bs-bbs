@@ -1,6 +1,7 @@
 name = "bs-bbs"
 main = "./worker/index.ts"
 compatibility_date = "2025-06-01"
+workers_dev = true
 
 [[routes]]
 pattern = "bbs.ljs.app"
