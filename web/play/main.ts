@@ -291,6 +291,17 @@ function createMobileChatButton(): void {
   btn.addEventListener("touchstart", (e) => e.stopPropagation());
   btn.addEventListener("touchend", (e) => e.stopPropagation());
 
+  // Keep button above the virtual keyboard
+  function repositionBtn() {
+    const vp = window.visualViewport;
+    if (vp) {
+      const bottomOffset = window.innerHeight - vp.height - vp.offsetTop;
+      btn.style.bottom = `${Math.max(12, bottomOffset + 12)}px`;
+    }
+  }
+  window.visualViewport?.addEventListener("resize", repositionBtn);
+  window.visualViewport?.addEventListener("scroll", repositionBtn);
+
   document.body.appendChild(btn);
 }
 
