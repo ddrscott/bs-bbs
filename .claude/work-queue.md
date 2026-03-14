@@ -1,5 +1,6 @@
 # Work Queue
 
+- [x] Respect browser font size: derive terminal font from the browser's default font size (rem-based) instead of hardcoded px, so users control readability via browser settings
 - [x] Browser session persistence: unregistered users keep their identity in localStorage so they don't re-enter a name on every visit
 - [x] Camera deadzone: only scroll viewport when player reaches 20% from edge, reducing full-screen redraws on every step
 - [x] Worlds system: isolated world instances at /w/$slug, shareable invite links, each world has its own seed/players/chat — the Discord server equivalent ([detail](work-queue/worlds-system.md))

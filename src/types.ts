@@ -174,14 +174,15 @@ const MIN_ROWS = 24;
 
 /**
  * Compute terminal cols/rows from window dimensions and a target font size.
- * Font size should be in the 12-20px range for readability.
+ * Font size is derived from the browser's root font size (rem-based) so users
+ * control readability via their browser settings.
  */
 export function computeTerminalSize(
   windowWidth: number,
   windowHeight: number,
   fontSize: number,
 ): { cols: number; rows: number } {
-  const clampedFont = Math.max(12, Math.min(20, fontSize));
+  const clampedFont = Math.max(6, Math.min(32, fontSize));
   const charW = clampedFont * CHAR_ASPECT;
   const charH = clampedFont * 1.2; // line-height factor
   const cols = Math.max(MIN_COLS, Math.floor(windowWidth / charW));

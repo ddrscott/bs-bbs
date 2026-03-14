@@ -18,13 +18,24 @@ const isMobile = /Android|iPhone|iPad|iPod|webOS/i.test(navigator.userAgent)
 
 // ─── Font & layout configuration ─────────────────────────────────────────────
 
-const BASE_FONT_SIZE = isMobile ? 10 : 14; // Smaller font on mobile for more columns
+/** Read the browser's root font size (user-controlled via browser settings). */
+function getBrowserBaseFontSize(): number {
+  const rootFontSize = parseFloat(getComputedStyle(document.documentElement).fontSize);
+  // On mobile, scale down to 70% of the browser base for more columns
+  return isMobile ? Math.round(rootFontSize * 0.7) : rootFontSize;
+}
+
 const FONT_MIN = 6;
-const FONT_MAX = 24;
-let currentFontSize = BASE_FONT_SIZE;
+const FONT_MAX = 32;
+/** Cumulative pinch-zoom delta on top of the browser base font size. */
+let zoomDelta = 0;
+
+function currentFontSize(): number {
+  return Math.max(FONT_MIN, Math.min(FONT_MAX, getBrowserBaseFontSize() + zoomDelta));
+}
 
 function computeSize(): { cols: number; rows: number; fontSize: number } {
-  const fontSize = currentFontSize;
+  const fontSize = currentFontSize();
   const { cols, rows } = computeTerminalSize(window.innerWidth, window.innerHeight, fontSize);
   return { cols, rows, fontSize };
 }
@@ -138,7 +149,7 @@ function initTouch(): void {
       inputEmitter.emit(key);
     },
     onZoom(delta: number) {
-      currentFontSize = Math.max(FONT_MIN, Math.min(FONT_MAX, currentFontSize + delta));
+      zoomDelta += delta;
       handleResize();
     },
   });
