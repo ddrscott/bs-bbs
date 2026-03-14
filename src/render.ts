@@ -256,7 +256,15 @@ export function renderMinimapToBuffer(
   const mmX = VIEWPORT_W - mmW - 2;
   const mmY = 2;
 
-  // Draw border
+  // Player's chunk coordinates (center of minimap)
+  const playerCx = Math.floor(state.player.worldX / CHUNK_SIZE);
+  const playerCy = Math.floor(state.player.worldY / CHUNK_SIZE);
+
+  // Inner area dimensions (excluding border)
+  const innerW = mmW - 2;
+  const innerH = mmH - 2;
+
+  // Draw border and content
   for (let y = 0; y < mmH; y++) {
     for (let x = 0; x < mmW; x++) {
       const bx = mmX + x;
@@ -264,38 +272,56 @@ export function renderMinimapToBuffer(
       if (bx < 0 || bx >= VIEWPORT_W || by < 0 || by >= VIEWPORT_H) continue;
 
       if (y === 0 || y === mmH - 1 || x === 0 || x === mmW - 1) {
-        buf[by]![bx] = { char: y === 0 || y === mmH - 1 ? "─" : "│", fg: "\x1b[2m\x1b[36m", bg: "\x1b[48;5;232m" };
+        // Border
+        let borderCh = "│";
+        if (y === 0 && x === 0) borderCh = "┌";
+        else if (y === 0 && x === mmW - 1) borderCh = "┐";
+        else if (y === mmH - 1 && x === 0) borderCh = "└";
+        else if (y === mmH - 1 && x === mmW - 1) borderCh = "┘";
+        else if (y === 0 || y === mmH - 1) borderCh = "─";
+        buf[by]![bx] = { char: borderCh, fg: "\x1b[2m\x1b[36m", bg: "\x1b[48;5;232m" };
       } else {
-        // Sample world at lower resolution (each minimap cell = 8x8 world tiles)
-        const wx = state.player.worldX + (x - mmW / 2) * 8;
-        const wy = state.player.worldY + (y - mmH / 2) * 8;
-        const cx = Math.floor(wx / CHUNK_SIZE);
-        const cy = Math.floor(wy / CHUNK_SIZE);
-        const key = `${cx},${cy},${state.player.z}`;
-        const chunk = state.chunks.get(key);
+        // Each inner cell = one chunk, centered on player's chunk
+        const ix = x - 1; // inner x (0-based)
+        const iy = y - 1; // inner y (0-based)
+        const cx = playerCx + ix - Math.floor(innerW / 2);
+        const cy = playerCy + iy - Math.floor(innerH / 2);
 
+        const biome = getBiome(cx, cy);
         let ch = " ";
         let fg = "\x1b[2m\x1b[90m";
 
-        if (chunk) {
-          const lx = ((wx % CHUNK_SIZE) + CHUNK_SIZE) % CHUNK_SIZE;
-          const ly = ((wy % CHUNK_SIZE) + CHUNK_SIZE) % CHUNK_SIZE;
-          const tile = chunk.tiles[ly]?.[lx];
-          if (tile && !tile.walkable) {
-            ch = "▪";
+        switch (biome) {
+          case "building":
+            ch = "█";
             fg = "\x1b[2m\x1b[37m";
-          }
+            break;
+          case "street":
+            ch = " ";
+            fg = "\x1b[2m\x1b[90m";
+            break;
+          case "park":
+            ch = "░";
+            fg = "\x1b[32m";
+            break;
+          case "plaza":
+            ch = "◊";
+            fg = "\x1b[33m";
+            break;
         }
 
-        // Show player position
-        if (Math.abs(wx - state.player.worldX) < 4 && Math.abs(wy - state.player.worldY) < 4) {
+        // Show player position (current chunk)
+        if (cx === playerCx && cy === playerCy) {
           ch = "@";
           fg = "\x1b[1m\x1b[97m";
         }
 
         // Show other players
         for (const [, rp] of state.remotePlayers) {
-          if (rp.z === state.player.z && Math.abs(wx - rp.worldX) < 4 && Math.abs(wy - rp.worldY) < 4) {
+          if (rp.z !== state.player.z) continue;
+          const rpCx = Math.floor(rp.worldX / CHUNK_SIZE);
+          const rpCy = Math.floor(rp.worldY / CHUNK_SIZE);
+          if (rpCx === cx && rpCy === cy && !(cx === playerCx && cy === playerCy)) {
             ch = "·";
             fg = "\x1b[1m\x1b[92m";
           }
