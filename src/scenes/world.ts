@@ -23,16 +23,15 @@ export function enter(ctx: SceneContext, data?: unknown): void {
   const playerName = (data as { name?: string })?.name ?? `player_${Math.random().toString(36).slice(2, 6)}`;
   const worldSeed = 12345; // Shared seed for all players
 
-  // Create player - spawn inside a building at chunk (1,1)
-  // Building chunk (1,1) world coords: x=[64,127] y=[64,127]
-  // Local (30,30) = world (94,94) - deep inside building, likely in a room
+  // Spawn at the plaza center (chunk 0,0 center = world 32,32)
+  // The plaza is a wide open area with guaranteed walkable tiles
   const player: PlayerState = {
     id: crypto.randomUUID(),
     name: playerName,
     glyph: "@",
     color: "\x1b[36m",
-    worldX: 94,
-    worldY: 94,
+    worldX: 32,
+    worldY: 34,
     z: 0,
     level: 1,
     xp: 0,

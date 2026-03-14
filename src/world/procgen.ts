@@ -310,23 +310,68 @@ export function generateBuildingFloor(seed: number): { tiles: Tile[][]; rooms: R
     furnishRoom(tiles, room, rng);
   });
 
-  // Place elevator and stairs at consistent positions
-  const elevX = CHUNK_SIZE - 5;
-  const elevY = CHUNK_SIZE - 5;
-  tiles[elevY]![elevX] = { ...TILES.elevator };
-  tiles[elevY]![elevX + 1] = { ...TILES.stairsUp };
-  tiles[elevY + 1]![elevX] = { ...TILES.stairsDown };
-  // Clear wall around elevator area
-  for (let y = elevY - 1; y <= elevY + 2; y++) {
-    for (let x = elevX - 1; x <= elevX + 2; x++) {
-      if (y >= 0 && y < CHUNK_SIZE && x >= 0 && x < CHUNK_SIZE) {
-        const t = tiles[y]![x]!;
-        if (!t.walkable && !t.interactable && t.glyph !== "│" && t.glyph !== "─") {
-          tiles[y]![x] = { ...TILES.floor };
+  // ── Carve central corridors connecting all entrances ──
+  // This guarantees players can always navigate from any entrance to any room.
+  // A cross-shaped hallway runs through the building center.
+  const corridorMid = Math.floor(CHUNK_SIZE / 2);
+  const corridorWidth = 3; // 3-tile wide corridor for comfortable navigation
+  const halfW = Math.floor(corridorWidth / 2);
+
+  // Horizontal corridor (connects left/right entrances)
+  for (let x = 1; x < CHUNK_SIZE - 1; x++) {
+    for (let dy = -halfW; dy <= halfW; dy++) {
+      const cy = corridorMid + dy;
+      if (cy > 0 && cy < CHUNK_SIZE - 1) {
+        const existing = tiles[cy]![x]!;
+        // Replace walls with doors where corridor crosses room boundaries
+        if (!existing.walkable && !existing.interactable) {
+          if (existing.glyph === "│" || existing.glyph === "├" || existing.glyph === "┤") {
+            tiles[cy]![x] = { ...TILES.doorOpen };
+          } else if (existing.glyph === "┌" || existing.glyph === "┐" || existing.glyph === "└" || existing.glyph === "┘" ||
+                     existing.glyph === "─" || existing.glyph === "┬" || existing.glyph === "┴") {
+            tiles[cy]![x] = { ...TILES.doorOpen };
+          } else {
+            tiles[cy]![x] = { ...TILES.floor };
+          }
         }
       }
     }
   }
+
+  // Vertical corridor (connects top/bottom entrances)
+  for (let y = 1; y < CHUNK_SIZE - 1; y++) {
+    for (let dx = -halfW; dx <= halfW; dx++) {
+      const cx = corridorMid + dx;
+      if (cx > 0 && cx < CHUNK_SIZE - 1) {
+        const existing = tiles[y]![cx]!;
+        if (!existing.walkable && !existing.interactable) {
+          if (existing.glyph === "─" || existing.glyph === "┬" || existing.glyph === "┴") {
+            tiles[y]![cx] = { ...TILES.doorOpen };
+          } else if (existing.glyph === "│" || existing.glyph === "├" || existing.glyph === "┤" ||
+                     existing.glyph === "┌" || existing.glyph === "┐" || existing.glyph === "└" || existing.glyph === "┘") {
+            tiles[y]![cx] = { ...TILES.doorOpen };
+          } else {
+            tiles[y]![cx] = { ...TILES.floor };
+          }
+        }
+      }
+    }
+  }
+
+  // Place elevator and stairs at consistent position along the corridor
+  const elevX = corridorMid + 3;
+  const elevY = corridorMid + 3;
+  // Clear area around elevator
+  for (let y = elevY - 1; y <= elevY + 2; y++) {
+    for (let x = elevX - 1; x <= elevX + 2; x++) {
+      if (y > 0 && y < CHUNK_SIZE - 1 && x > 0 && x < CHUNK_SIZE - 1) {
+        tiles[y]![x] = { ...TILES.floor };
+      }
+    }
+  }
+  tiles[elevY]![elevX] = { ...TILES.elevator };
+  tiles[elevY]![elevX + 1] = { ...TILES.stairsUp };
+  tiles[elevY + 1]![elevX] = { ...TILES.stairsDown };
 
   return { tiles, rooms };
 }

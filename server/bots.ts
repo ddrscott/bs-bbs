@@ -475,13 +475,13 @@ const PORT = parseInt(process.argv[2] ?? "3001", 10);
 
 console.log(`[BOT] Starting ${PERSONAS.length} AI personas...`);
 
-// Spawn bots at different locations around the spawn area
+// Spawn bots near the plaza so they're visible to new players
 const spawnPoints = [
-  { x: 96, y: 90 },   // Near spawn in building
-  { x: 100, y: 94 },  // Nearby
-  { x: 90, y: 96 },   // Nearby
-  { x: 94, y: 100 },  // Nearby
-  { x: 88, y: 88 },   // Slightly further
+  { x: 30, y: 30 },   // Plaza area
+  { x: 35, y: 35 },   // Plaza area
+  { x: 28, y: 36 },   // Plaza area
+  { x: 36, y: 28 },   // Plaza area
+  { x: 32, y: 40 },   // Near plaza edge
 ];
 
 const bots: BotInstance[] = [];
