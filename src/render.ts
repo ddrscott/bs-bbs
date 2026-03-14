@@ -393,7 +393,7 @@ function renderSplitFrame(state: GameState, layout: LayoutConfig): string {
 
   // Chat gets all remaining rows: inner - info - 2 dividers - 1 input
   const dynamicChatLines = Math.max(2, innerRows - actualInfoRows - 3);
-  const chatDisplayLines = renderChatLines(state.chatLog, sidebarW, dynamicChatLines);
+  const chatDisplayLines = renderChatLines(state.chatLog, sidebarW, dynamicChatLines, state);
   const inputContent = renderInputLine(state, sidebarW, layout);
 
   // ── Assemble sidebar rows ──
@@ -653,7 +653,7 @@ function renderStackedFrame(state: GameState, layout: LayoutConfig): string {
 
   // ── Chat history (with wrapping) ──
   const chatWidth = COLS - 2;
-  const wrappedLines = renderChatLines(state.chatLog, chatWidth, CHAT_LINES);
+  const wrappedLines = renderChatLines(state.chatLog, chatWidth, CHAT_LINES, state);
   for (let i = 0; i < CHAT_LINES; i++) {
     const line = wrappedLines[i];
     if (line !== undefined) {
@@ -697,7 +697,7 @@ function xpForLevel(level: number): number {
  * Each message gets a header line (timestamp + name) and wraps its text
  * across multiple lines if needed, with continuation indent.
  */
-function renderChatLines(chatLog: ChatMessage[], width: number, maxLines: number): string[] {
+function renderChatLines(chatLog: ChatMessage[], width: number, maxLines: number, state?: GameState): string[] {
   // Build all display lines from messages (newest last)
   // Format: line 1 = time + name, line 2+ = indented message text
   const allLines: string[] = [];
@@ -707,21 +707,30 @@ function renderChatLines(chatLog: ChatMessage[], width: number, maxLines: number
   for (const msg of chatLog) {
     const time = new Date(msg.timestamp).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: false });
 
-    // Line 1: header — name on left, time on right
+    // Line 1: header — name on left (in player's map color), time on right
+    let playerColor = c.bold; // fallback
+    if (state) {
+      if (msg.playerId === state.player.id) {
+        playerColor = state.player.color || "\x1b[1m\x1b[97m";
+      } else {
+        const rp = state.remotePlayers.get(msg.playerId);
+        if (rp) playerColor = rp.color;
+      }
+    }
     let leftLabel: string;
     let textColor = "";
     switch (msg.type) {
       case "proximity":
-        leftLabel = ` ${c.bold}${msg.playerName}${c.reset}`;
+        leftLabel = ` ${playerColor}${msg.playerName}${c.reset}`;
         break;
       case "zone":
-        leftLabel = ` ${c.cyan}[zone]${c.reset} ${c.bold}${msg.playerName}${c.reset}`;
+        leftLabel = ` ${c.cyan}[zone]${c.reset} ${playerColor}${msg.playerName}${c.reset}`;
         break;
       case "system":
         leftLabel = ` ${c.yellow}★${c.reset} ${c.dim}system${c.reset}`;
         break;
       case "whisper":
-        leftLabel = ` ${c.magenta}→ ${msg.playerName}${c.reset}`;
+        leftLabel = ` ${c.magenta}→ ${playerColor}${msg.playerName}${c.reset}`;
         textColor = c.magenta;
         break;
     }
