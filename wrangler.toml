@@ -1,0 +1,20 @@
+name = "bs-bbs"
+main = "./worker/index.ts"
+compatibility_date = "2025-06-01"
+
+[[routes]]
+pattern = "bbs.ljs.app"
+custom_domain = true
+
+[assets]
+directory = "./web/dist"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+
+[[durable_objects.bindings]]
+name = "WORLD"
+class_name = "WorldDO"
+
+[[migrations]]
+tag = "v1"
+new_classes = ["WorldDO"]
