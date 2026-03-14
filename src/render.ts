@@ -734,13 +734,19 @@ function renderChatLines(chatLog: ChatMessage[], width: number, maxLines: number
     }
     allLines.push(header);
 
-    // Line 2+: wrapped message text with indent
+    // Line 2+: wrapped message text with indent + subtle background
+    const msgBg = "\x1b[48;5;234m"; // slightly lighter than default bg
     if (textWidth <= 3) {
-      allLines.push(indent + msg.text.slice(0, Math.max(1, width - 2)));
+      const text = msg.text.slice(0, Math.max(1, width - 2));
+      const content = indent + text;
+      const pad = width - content.length;
+      allLines.push(msgBg + content + " ".repeat(Math.max(0, pad)) + c.reset);
     } else {
       const wrappedText = wrapPlainText(msg.text, textWidth);
       for (const line of wrappedText) {
-        allLines.push(indent + textColor + line);
+        const content = indent + line;
+        const pad = width - content.length;
+        allLines.push(msgBg + textColor + content + " ".repeat(Math.max(0, pad)) + c.reset);
       }
     }
   }
