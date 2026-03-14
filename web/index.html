@@ -60,7 +60,7 @@
     .world-form {
       display: flex;
       gap: 0.5rem;
-      margin-bottom: 2rem;
+      margin-bottom: 0.5rem;
       align-items: stretch;
     }
     .world-form input {
@@ -73,12 +73,9 @@
       outline: none;
       width: 16rem;
     }
-    .world-form input::placeholder {
-      color: #444;
-    }
-    .world-form input:focus {
-      border-color: #33ffff;
-    }
+    .world-form input::placeholder { color: #444; }
+    .world-form input:focus { border-color: #33ffff; }
+    .world-form input:disabled { opacity: 0.3; cursor: not-allowed; }
     .world-form button {
       background: transparent;
       border: 1px solid #33ff33;
@@ -89,15 +86,48 @@
       cursor: pointer;
       transition: all 0.2s;
     }
-    .world-form button:hover {
-      background: #33ff33;
-      color: #0a0a0a;
-    }
+    .world-form button:hover { background: #33ff33; color: #0a0a0a; }
+    .world-form button:disabled { opacity: 0.3; cursor: not-allowed; }
+    .world-form button:disabled:hover { background: transparent; color: #33ff33; }
     .world-hint {
       color: #444;
       font-size: 0.7rem;
-      margin-top: -1.5rem;
-      margin-bottom: 2rem;
+      margin-bottom: 1.5rem;
+    }
+    .auth-status {
+      margin-bottom: 1.5rem;
+      font-size: 0.8rem;
+      text-align: center;
+    }
+    .auth-status a {
+      color: #33ff33;
+      text-decoration: none;
+      border-bottom: 1px solid #33ff33;
+    }
+    .auth-status a:hover { color: #66ff66; }
+    .auth-status .email { color: #33ffff; }
+    .auth-status .logout {
+      color: #ff3333;
+      cursor: pointer;
+      border-bottom: 1px solid #ff3333;
+      background: none;
+      border-top: none;
+      border-left: none;
+      border-right: none;
+      font-family: inherit;
+      font-size: inherit;
+      padding: 0;
+    }
+    .auth-status .logout:hover { color: #ff6666; }
+    .auth-gate {
+      color: #666;
+      font-size: 0.75rem;
+      margin-bottom: 1.5rem;
+    }
+    .auth-gate a {
+      color: #33ff33;
+      text-decoration: none;
+      border-bottom: 1px solid #33ff33;
     }
     .info {
       color: #666;
@@ -107,6 +137,7 @@
       line-height: 1.8;
     }
     .info span { color: #33ff33; }
+    .hidden { display: none; }
   </style>
 </head>
 <body>
@@ -118,13 +149,26 @@
 ╚═════╝ ╚══════╝    ╚═════╝ ╚═════╝ ╚══════╝</pre>
   <div class="subtitle">BULLETIN  BOARD  SERVICES</div>
   <div class="tagline">The office never closes.</div>
+
   <a class="connect" href="/play/">[ CONNECT TO LOBBY ]</a>
-  <div class="divider">— or enter a world —</div>
+
+  <div class="divider">— or create / join a world —</div>
+
+  <!-- Auth status (shown after auth check) -->
+  <div class="auth-status hidden" id="authStatus"></div>
+
+  <!-- World form (disabled until authenticated) -->
   <form class="world-form" id="worldForm">
-    <input type="text" id="worldSlug" placeholder="world-name" pattern="[a-z0-9][a-z0-9-]{1,30}[a-z0-9]" required />
-    <button type="submit">[ GO ]</button>
+    <input type="text" id="worldSlug" placeholder="world-name" pattern="[a-z0-9][a-z0-9-]{1,30}[a-z0-9]" required disabled />
+    <button type="submit" disabled>[ GO ]</button>
   </form>
   <div class="world-hint">3-32 chars, lowercase letters, numbers, and hyphens</div>
+
+  <!-- Auth gate message (shown when not logged in) -->
+  <div class="auth-gate" id="authGate">
+    <a href="#" id="loginLink">Sign in</a> to create or join a world.
+  </div>
+
   <div class="info">
     An ASCII multiplayer social world. Explore infinite procedural office buildings.
     <br>Chat with people at the <span>water cooler</span>. Play minigames at your <span>desk</span>.
@@ -132,14 +176,60 @@
     <br><br>Create a <span>world</span> and share the link — like a Discord server invite.
     <br>Each world gets its own unique city, players, and chat.
   </div>
+
   <script>
-    document.getElementById("worldForm").addEventListener("submit", function(e) {
+    const worldForm = document.getElementById("worldForm");
+    const worldSlug = document.getElementById("worldSlug");
+    const authStatus = document.getElementById("authStatus");
+    const authGate = document.getElementById("authGate");
+    const loginLink = document.getElementById("loginLink");
+
+    // Set login URL (return to landing page after auth)
+    loginLink.href = "/api/auth/login?returnTo=" + encodeURIComponent(window.location.pathname);
+
+    // Check auth state
+    async function checkAuth() {
+      try {
+        const res = await fetch("/api/auth/me");
+        const data = await res.json();
+
+        if (data.authenticated) {
+          // Logged in — enable world creation
+          worldSlug.disabled = false;
+          worldForm.querySelector("button").disabled = false;
+          authGate.classList.add("hidden");
+          authStatus.classList.remove("hidden");
+          authStatus.innerHTML = `Signed in as <span class="email">${data.email}</span> · <button class="logout" onclick="logout()">sign out</button>`;
+        } else {
+          // Not logged in — form stays disabled
+          worldSlug.disabled = true;
+          worldForm.querySelector("button").disabled = true;
+          authGate.classList.remove("hidden");
+          authStatus.classList.add("hidden");
+        }
+      } catch {
+        // Auth check failed (dev mode, no Worker) — enable form anyway for local dev
+        worldSlug.disabled = false;
+        worldForm.querySelector("button").disabled = false;
+        authGate.classList.add("hidden");
+      }
+    }
+
+    async function logout() {
+      await fetch("/api/auth/logout", { method: "POST" });
+      window.location.reload();
+    }
+
+    // World form submit
+    worldForm.addEventListener("submit", function(e) {
       e.preventDefault();
-      const slug = document.getElementById("worldSlug").value.trim().toLowerCase().replace(/[^a-z0-9-]/g, "");
+      const slug = worldSlug.value.trim().toLowerCase().replace(/[^a-z0-9-]/g, "");
       if (slug && /^[a-z0-9][a-z0-9-]{1,30}[a-z0-9]$/.test(slug)) {
         window.location.href = "/w/" + slug;
       }
     });
+
+    checkAuth();
   </script>
 </body>
 </html>
