@@ -402,7 +402,7 @@ export function renderFrame(state: GameState, layout: LayoutConfig = DEFAULT_LAY
     inputLine = ` ${c.dim}say:${c.reset} ${c.bold}${state.chatInput}${c.reset}█`;
   } else {
     // Minimal hint — just enough to orient, not overwhelm
-    inputLine = ` ${c.dim}press ${c.reset}/${c.dim} to say something${c.reset}`;
+    inputLine = ` ${c.dim}swipe to walk${c.reset} ${c.dim}|${c.reset} ${c.dim}tap to interact${c.reset} ${c.dim}|${c.reset} ${c.dim}press ${c.reset}/${c.dim} to chat${c.reset}`;
   }
   const inputPad = COLS - 2 - stripAnsi(inputLine).length;
   lines.push(`${c.cyan}║${c.reset}${inputLine}${" ".repeat(Math.max(0, inputPad))}${c.cyan}║${c.reset}`);

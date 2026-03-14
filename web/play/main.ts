@@ -9,13 +9,22 @@ import * as titleScene from "../../src/scenes/title.js";
 import * as helpScene from "../../src/scenes/help.js";
 import * as nameScene from "../../src/scenes/name.js";
 import * as worldScene from "../../src/scenes/world.js";
+import { createTouchController, type TouchController } from "./touch.js";
+
+// ─── Mobile detection ────────────────────────────────────────────────────────
+
+const isMobile = /Android|iPhone|iPad|iPod|webOS/i.test(navigator.userAgent)
+  || (navigator.maxTouchPoints > 0 && window.innerWidth < 1024);
 
 // ─── Font & layout configuration ─────────────────────────────────────────────
 
-const BASE_FONT_SIZE = 14; // Readable baseline font size (px)
+const BASE_FONT_SIZE = isMobile ? 10 : 14; // Smaller font on mobile for more columns
+const MIN_FONT_SIZE = 6;
+const MAX_FONT_SIZE = 24;
+let currentFontSize = BASE_FONT_SIZE;
 
 function computeSize(): { cols: number; rows: number; fontSize: number } {
-  const fontSize = BASE_FONT_SIZE;
+  const fontSize = currentFontSize;
   const { cols, rows } = computeTerminalSize(window.innerWidth, window.innerHeight, fontSize);
   return { cols, rows, fontSize };
 }
@@ -118,6 +127,160 @@ term.onData((data) => {
   inputEmitter.emit(data);
 });
 
+// ─── Touch controls (mobile) ─────────────────────────────────────────────────
+
+let touchCtrl: TouchController | null = null;
+
+function initTouch(): void {
+  const el = document.getElementById("terminal")!;
+
+  touchCtrl = createTouchController({
+    element: el,
+    onInput(key: string) {
+      inputEmitter.emit(key);
+    },
+    onZoom(delta: number) {
+      currentFontSize = Math.max(MIN_FONT_SIZE, Math.min(MAX_FONT_SIZE, currentFontSize + delta));
+      handleResize();
+    },
+  });
+}
+
+// Always init touch — works on tablets and touch-enabled laptops too
+initTouch();
+
+// ─── Mobile chat overlay ─────────────────────────────────────────────────────
+// On mobile, tapping the input area opens a native text input so the virtual
+// keyboard appears. Typed text is forwarded to the game as if typed on a
+// physical keyboard, and Enter sends the message.
+
+let chatOverlay: HTMLInputElement | null = null;
+
+function createChatOverlay(): void {
+  if (chatOverlay) return;
+
+  const input = document.createElement("input");
+  input.type = "text";
+  input.id = "mobile-chat";
+  input.placeholder = "Say something...";
+  input.autocomplete = "off";
+  input.autocapitalize = "off";
+  input.spellcheck = false;
+  input.enterKeyHint = "send";
+
+  Object.assign(input.style, {
+    position: "fixed",
+    bottom: "0",
+    left: "0",
+    width: "100%",
+    height: "44px",
+    background: "#111",
+    color: "#c0c0c0",
+    border: "none",
+    borderTop: "1px solid #333",
+    padding: "0 12px",
+    fontSize: "16px", // prevents iOS zoom on focus
+    fontFamily: "'Roboto Mono', monospace",
+    zIndex: "1000",
+    outline: "none",
+    display: "none",
+  });
+
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      const text = input.value.trim();
+      if (text) {
+        // Send each character then Enter — the game's chat handler expects
+        // individual chars followed by \r
+        for (const ch of text) {
+          inputEmitter.emit(ch);
+        }
+        inputEmitter.emit("\r");
+      }
+      input.value = "";
+      hideChatOverlay();
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      input.value = "";
+      inputEmitter.emit("\x1b"); // escape to cancel chat
+      hideChatOverlay();
+    }
+  });
+
+  // Prevent touch events on the input from being captured by the touch controller
+  input.addEventListener("touchstart", (e) => e.stopPropagation());
+  input.addEventListener("touchmove", (e) => e.stopPropagation());
+  input.addEventListener("touchend", (e) => e.stopPropagation());
+
+  document.body.appendChild(input);
+  chatOverlay = input;
+}
+
+function showChatOverlay(): void {
+  if (!chatOverlay) createChatOverlay();
+  if (!chatOverlay) return;
+  chatOverlay.style.display = "block";
+  chatOverlay.focus();
+}
+
+function hideChatOverlay(): void {
+  if (!chatOverlay) return;
+  chatOverlay.style.display = "none";
+  chatOverlay.blur();
+  term.focus();
+}
+
+// ─── Mobile chat button ──────────────────────────────────────────────────────
+// A floating "chat" button on mobile that opens the chat overlay
+
+function createMobileChatButton(): void {
+  if (!isMobile) return;
+
+  const btn = document.createElement("button");
+  btn.id = "mobile-chat-btn";
+  btn.textContent = "💬";
+  btn.setAttribute("aria-label", "Open chat");
+
+  Object.assign(btn.style, {
+    position: "fixed",
+    bottom: "12px",
+    right: "12px",
+    width: "48px",
+    height: "48px",
+    borderRadius: "50%",
+    background: "#1a1a2e",
+    border: "2px solid #33ffff",
+    color: "#33ffff",
+    fontSize: "20px",
+    lineHeight: "1",
+    cursor: "pointer",
+    zIndex: "999",
+    touchAction: "manipulation",
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    padding: "0",
+  });
+
+  btn.addEventListener("click", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    // Enter chat mode in-game, then show the overlay for typing
+    inputEmitter.emit("/");
+    showChatOverlay();
+  });
+
+  // Prevent touch from propagating to game touch controller
+  btn.addEventListener("touchstart", (e) => e.stopPropagation());
+  btn.addEventListener("touchend", (e) => e.stopPropagation());
+
+  document.body.appendChild(btn);
+}
+
+createChatOverlay();
+createMobileChatButton();
+
 // ─── Scene system ─────────────────────────────────────────────────────────────
 
 const scenes: Record<string, { enter: (ctx: SceneContext, data?: unknown) => void; exit: (ctx: SceneContext) => void }> = {
@@ -195,6 +358,14 @@ if (existingIdentity) {
 
 term.focus();
 
-// Re-focus on click
-document.addEventListener("click", () => term.focus());
-document.addEventListener("touchstart", () => term.focus());
+// Re-focus on click (but not if mobile chat input is active)
+document.addEventListener("click", (e) => {
+  const target = e.target as HTMLElement;
+  if (target.id === "mobile-chat" || target.id === "mobile-chat-btn") return;
+  term.focus();
+});
+document.addEventListener("touchstart", (e) => {
+  const target = e.target as HTMLElement;
+  if (target.id === "mobile-chat" || target.id === "mobile-chat-btn") return;
+  term.focus();
+});

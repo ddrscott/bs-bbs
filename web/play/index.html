@@ -30,6 +30,22 @@
     .xterm-viewport {
       overflow: hidden !important;
     }
+    /* Mobile: prevent text selection and callouts on long-press */
+    #terminal {
+      -webkit-user-select: none;
+      user-select: none;
+      -webkit-touch-callout: none;
+    }
+    /* Mobile chat input styling */
+    #mobile-chat:focus {
+      border-top-color: #33ffff;
+    }
+    /* Adjust terminal when virtual keyboard is open (safe-area) */
+    @supports (padding-bottom: env(safe-area-inset-bottom)) {
+      #mobile-chat {
+        padding-bottom: env(safe-area-inset-bottom);
+      }
+    }
     @font-face {
       font-family: 'Roboto Mono';
       src: local('Roboto Mono');

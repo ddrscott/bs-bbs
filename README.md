@@ -30,6 +30,8 @@ Open http://localhost:5173/play/ in your browser.
 
 ## Controls
 
+### Keyboard
+
 | Key | Action |
 |-----|--------|
 | WASD / Arrows | Move |
@@ -39,6 +41,16 @@ Open http://localhost:5173/play/ in your browser.
 | M | Toggle minimap |
 | < > | Stairs up/down |
 | Esc | Back to title |
+
+### Mobile (Touch)
+
+| Gesture | Action |
+|---------|--------|
+| Swipe | Move (hold to keep walking) |
+| Tap | Interact with adjacent objects |
+| Two-finger tap | Open chat |
+| Pinch | Zoom in/out |
+| Chat button | Open chat overlay with virtual keyboard |
 
 ## Interactable Objects
 
