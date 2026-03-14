@@ -69,7 +69,7 @@ const term = new Terminal({
   convertEol: true,
 });
 
-let currentLayout: LayoutConfig = computeLayout(initialSize.cols, initialSize.rows);
+let currentLayout: LayoutConfig = computeLayout(initialSize.cols, initialSize.rows, isMobile);
 
 const fitAddon = new FitAddon();
 term.loadAddon(fitAddon);
@@ -85,7 +85,7 @@ function handleResize() {
     term.options.fontSize = fontSize;
     term.resize(cols, rows);
     // Update layout
-    currentLayout = computeLayout(cols, rows);
+    currentLayout = computeLayout(cols, rows, isMobile);
     ctx.cols = cols;
     ctx.rows = rows;
     ctx.layout = currentLayout;

@@ -162,6 +162,7 @@ export interface LayoutConfig {
   viewportStartRow: number;
   chatStartRow: number;
   inputRow: number;
+  mobile: boolean;
 }
 
 /** Character aspect ratio: width / height (~0.6 for monospace fonts) */
@@ -193,7 +194,7 @@ export function computeTerminalSize(
  * The viewport is kept visually square by using ~2:1 cols:rows
  * (accounting for char aspect ratio).
  */
-export function computeLayout(cols: number, rows: number): LayoutConfig {
+export function computeLayout(cols: number, rows: number, mobile: boolean = false): LayoutConfig {
   // Reserve rows: top border(1) + status(1) + divider(1) + ... + chat divider(1) + chat + input divider(1) + input(1) + bottom border(1)
   // Overhead = 7 rows (top border, status, divider above viewport, divider below viewport, input divider, input, bottom border)
   const overhead = 7;
@@ -232,6 +233,7 @@ export function computeLayout(cols: number, rows: number): LayoutConfig {
     viewportStartRow,
     chatStartRow,
     inputRow,
+    mobile,
   };
 }
 
