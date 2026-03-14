@@ -134,16 +134,85 @@ export interface SceneContext {
   exit: () => void;
   cols: number;
   rows: number;
+  layout: LayoutConfig;
 }
 
-// ─── Layout Constants ─────────────────────────────────────────────────────────
+// ─── Layout ───────────────────────────────────────────────────────────────────
 
-export const COLS = 200;
-export const ROWS = 120;
-export const VIEWPORT_W = 198; // COLS - 2 borders
-export const VIEWPORT_H = 100; // rows 3-102
-export const CHAT_LINES = 14;  // rows 104-117
-export const STATUS_ROW = 1;
-export const VIEWPORT_START_ROW = 3;
-export const CHAT_START_ROW = 104;
-export const INPUT_ROW = 119;
+export interface LayoutConfig {
+  cols: number;
+  rows: number;
+  viewportW: number;
+  viewportH: number;
+  chatLines: number;
+  statusRow: number;
+  viewportStartRow: number;
+  chatStartRow: number;
+  inputRow: number;
+}
+
+/** Character aspect ratio: width / height (~0.6 for monospace fonts) */
+const CHAR_ASPECT = 0.6;
+
+/** Minimum terminal size */
+const MIN_COLS = 80;
+const MIN_ROWS = 24;
+
+/**
+ * Compute terminal cols/rows from window dimensions and a target font size.
+ * Font size should be in the 12-20px range for readability.
+ */
+export function computeTerminalSize(
+  windowWidth: number,
+  windowHeight: number,
+  fontSize: number,
+): { cols: number; rows: number } {
+  const clampedFont = Math.max(12, Math.min(20, fontSize));
+  const charW = clampedFont * CHAR_ASPECT;
+  const charH = clampedFont * 1.2; // line-height factor
+  const cols = Math.max(MIN_COLS, Math.floor(windowWidth / charW));
+  const rows = Math.max(MIN_ROWS, Math.floor(windowHeight / charH));
+  return { cols, rows };
+}
+
+/**
+ * Derive all layout constants from dynamic cols/rows.
+ * The viewport is kept visually square by using ~2:1 cols:rows
+ * (accounting for char aspect ratio).
+ */
+export function computeLayout(cols: number, rows: number): LayoutConfig {
+  // Reserve rows: top border(1) + status(1) + divider(1) + ... + chat divider(1) + chat + input divider(1) + input(1) + bottom border(1)
+  // Overhead = 7 rows (top border, status, divider above viewport, divider below viewport, input divider, input, bottom border)
+  const overhead = 7;
+  const viewportW = cols - 2; // minus left/right borders
+
+  // Chat gets a proportional share — roughly 15% of available content rows, min 4, max 20
+  const contentRows = rows - overhead;
+  const chatLines = Math.max(4, Math.min(20, Math.floor(contentRows * 0.15)));
+  const viewportH = contentRows - chatLines;
+
+  // Clamp viewport to ensure it's positive
+  const clampedViewportH = Math.max(10, viewportH);
+
+  const statusRow = 1;
+  const viewportStartRow = 3;
+  const chatStartRow = viewportStartRow + clampedViewportH + 1; // +1 for divider
+  const inputRow = rows - 2; // 1-indexed, above bottom border
+
+  return {
+    cols,
+    rows,
+    viewportW,
+    viewportH: clampedViewportH,
+    chatLines,
+    statusRow,
+    viewportStartRow,
+    chatStartRow,
+    inputRow,
+  };
+}
+
+// ─── Default layout (fallback) ────────────────────────────────────────────────
+
+export const DEFAULT_LAYOUT = computeLayout(120, 50);
+

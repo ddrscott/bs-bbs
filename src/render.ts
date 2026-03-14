@@ -1,5 +1,5 @@
-import type { GameState, ChatMessage, PlayerState } from "./types.js";
-import { COLS, VIEWPORT_W, VIEWPORT_H, CHAT_LINES, CHUNK_SIZE } from "./types.js";
+import type { GameState, ChatMessage, PlayerState, LayoutConfig } from "./types.js";
+import { CHUNK_SIZE, DEFAULT_LAYOUT } from "./types.js";
 import { getBiome, getBuildingName } from "./world/chunk.js";
 
 // ─── ANSI helpers ─────────────────────────────────────────────────────────────
@@ -68,10 +68,12 @@ export function createFrameBuffer(w: number, h: number): Cell[][] {
 export function renderWorldToBuffer(
   buf: Cell[][],
   state: GameState,
+  layout: LayoutConfig = DEFAULT_LAYOUT,
 ): void {
   const { camera, chunks } = state;
   const camX = camera.x;
   const camY = camera.y;
+  const { viewportW: VIEWPORT_W, viewportH: VIEWPORT_H } = layout;
 
   for (let sy = 0; sy < VIEWPORT_H; sy++) {
     for (let sx = 0; sx < VIEWPORT_W; sx++) {
@@ -105,17 +107,18 @@ export function renderWorldToBuffer(
 export function renderPlayersToBuffer(
   buf: Cell[][],
   state: GameState,
+  layout: LayoutConfig = DEFAULT_LAYOUT,
 ): void {
   const { camera, player, remotePlayers } = state;
 
   // Render remote players
   for (const [, rp] of remotePlayers) {
     if (rp.z !== player.z) continue;
-    renderPlayerGlyph(buf, rp, camera, false);
+    renderPlayerGlyph(buf, rp, camera, false, layout);
   }
 
   // Render local player on top
-  renderPlayerGlyph(buf, player, camera, true);
+  renderPlayerGlyph(buf, player, camera, true, layout);
 }
 
 function renderPlayerGlyph(
@@ -123,9 +126,11 @@ function renderPlayerGlyph(
   p: PlayerState,
   camera: { x: number; y: number },
   isLocal: boolean,
+  layout: LayoutConfig = DEFAULT_LAYOUT,
 ): void {
   const sx = p.worldX - camera.x;
   const sy = p.worldY - camera.y;
+  const { viewportW: VIEWPORT_W, viewportH: VIEWPORT_H } = layout;
 
   if (sx < 0 || sx >= VIEWPORT_W || sy < 0 || sy >= VIEWPORT_H) return;
 
@@ -153,8 +158,10 @@ function renderPlayerGlyph(
 export function renderBubblesToBuffer(
   buf: Cell[][],
   state: GameState,
+  layout: LayoutConfig = DEFAULT_LAYOUT,
 ): void {
   const { camera, bubbles, tick } = state;
+  const { viewportW: VIEWPORT_W, viewportH: VIEWPORT_H } = layout;
 
   for (const bubble of bubbles) {
     const age = tick - bubble.createdTick;
@@ -177,7 +184,7 @@ export function renderBubblesToBuffer(
     const boxTop = sy - 2 - boxH; // above name
 
     // Draw bubble box
-    drawBubbleBox(buf, boxLeft, boxTop, boxW, boxH, lines, fg);
+    drawBubbleBox(buf, boxLeft, boxTop, boxW, boxH, lines, fg, VIEWPORT_W, VIEWPORT_H);
 
     // Pointer
     const ptrX = sx;
@@ -196,12 +203,14 @@ function drawBubbleBox(
   h: number,
   lines: string[],
   fg: string,
+  vpW: number,
+  vpH: number,
 ): void {
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
       const bx = left + x;
       const by = top + y;
-      if (bx < 0 || bx >= VIEWPORT_W || by < 0 || by >= VIEWPORT_H) continue;
+      if (bx < 0 || bx >= vpW || by < 0 || by >= vpH) continue;
 
       let ch = " ";
       if (y === 0 && x === 0) ch = "┌";
@@ -244,8 +253,10 @@ function wrapText(text: string, maxW: number): string[] {
 export function renderMinimapToBuffer(
   buf: Cell[][],
   state: GameState,
+  layout: LayoutConfig = DEFAULT_LAYOUT,
 ): void {
   if (!state.showMinimap) return;
+  const { viewportW: VIEWPORT_W, viewportH: VIEWPORT_H } = layout;
 
   const mmW = 24;
   const mmH = 12;
@@ -326,7 +337,8 @@ function serializeRow(row: Cell[]): string {
 
 // ─── Full frame render ────────────────────────────────────────────────────────
 
-export function renderFrame(state: GameState): string {
+export function renderFrame(state: GameState, layout: LayoutConfig = DEFAULT_LAYOUT): string {
+  const { cols: COLS, viewportW: VIEWPORT_W, viewportH: VIEWPORT_H, chatLines: CHAT_LINES } = layout;
   const lines: string[] = [];
 
   // ── Top border ──
@@ -363,10 +375,10 @@ export function renderFrame(state: GameState): string {
 
   // ── Game viewport ──
   const buf = createFrameBuffer(VIEWPORT_W, VIEWPORT_H);
-  renderWorldToBuffer(buf, state);
-  renderPlayersToBuffer(buf, state);
-  renderBubblesToBuffer(buf, state);
-  renderMinimapToBuffer(buf, state);
+  renderWorldToBuffer(buf, state, layout);
+  renderPlayersToBuffer(buf, state, layout);
+  renderBubblesToBuffer(buf, state, layout);
+  renderMinimapToBuffer(buf, state, layout);
 
   for (let y = 0; y < VIEWPORT_H; y++) {
     lines.push(`${c.cyan}║${c.reset}${serializeRow(buf[y]!)}${c.reset}${c.cyan}║${c.reset}`);

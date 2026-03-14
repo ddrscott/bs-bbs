@@ -1,6 +1,6 @@
-import type { InputEmitter } from "../types.js";
+import type { InputEmitter, LayoutConfig } from "../types.js";
+import { DEFAULT_LAYOUT } from "../types.js";
 import { c, hideCursor } from "../render.js";
-import { COLS, ROWS, VIEWPORT_W, VIEWPORT_H } from "../types.js";
 
 // ─── Office jargon word list ──────────────────────────────────────────────────
 
@@ -61,7 +61,10 @@ export function startTypingGame(
   writeFrame: (data: string) => void,
   stdin: InputEmitter,
   onComplete: (result: TypingGameResult) => void,
+  layout: LayoutConfig = DEFAULT_LAYOUT,
 ): { stop: () => void } {
+  const COLS = layout.cols;
+  const ROWS = layout.rows;
   const state: TypingGameState = {
     words: [],
     score: 0,
@@ -208,13 +211,13 @@ export function startTypingGame(
 
     // Padding to center the game area
     const padTop = Math.floor((ROWS - 2 - GAME_H - 6) / 2);
-    for (let i = 0; i < padTop; i++) lines.push(bLine(""));
+    for (let i = 0; i < padTop; i++) lines.push(bLine("", COLS));
 
     // Game header
     const timeS = Math.ceil(state.timeLeft / 20);
     const header = `  ${c.bold}${c.brightCyan}TYPING SPEED TEST${c.reset}  │  Score: ${c.yellow}${state.score}${c.reset}  │  Words: ${c.green}${state.wordsTyped}${c.reset}  │  Time: ${timeS <= 10 ? c.red : c.white}${timeS}s${c.reset}  `;
-    lines.push(bLine(header));
-    lines.push(bLine(`  ${"─".repeat(GAME_W)}`));
+    lines.push(bLine(header, COLS));
+    lines.push(bLine(`  ${"─".repeat(GAME_W)}`, COLS));
 
     // Game area
     const gameGrid: string[][] = [];
@@ -262,15 +265,15 @@ export function startTypingGame(
         }
       }
       rowStr += "│";
-      lines.push(bLine(rowStr));
+      lines.push(bLine(rowStr, COLS));
     }
 
-    lines.push(bLine(`  ${"─".repeat(GAME_W)}`));
+    lines.push(bLine(`  ${"─".repeat(GAME_W)}`, COLS));
 
     // Input line
     const inputDisplay = state.inputBuffer || " ";
-    lines.push(bLine(`  Type: ${c.bold}${c.yellow}${inputDisplay}${c.reset}█`));
-    lines.push(bLine(""));
+    lines.push(bLine(`  Type: ${c.bold}${c.yellow}${inputDisplay}${c.reset}█`, COLS));
+    lines.push(bLine("", COLS));
 
     if (state.gameOver) {
       const elapsed = tick / 20;
@@ -278,15 +281,15 @@ export function startTypingGame(
       const acc = state.totalKeystrokes > 0
         ? Math.round((state.correctKeystrokes / state.totalKeystrokes) * 100)
         : 100;
-      lines.push(bLine(""));
-      lines.push(bLine(`  ${c.bold}${c.brightCyan}══ GAME OVER ══${c.reset}`));
-      lines.push(bLine(`  Score: ${c.yellow}${state.score}${c.reset}  │  WPM: ${c.green}${wpm}${c.reset}  │  Accuracy: ${c.cyan}${acc}%${c.reset}  │  Words: ${c.white}${state.wordsTyped}${c.reset}`));
-      lines.push(bLine(""));
-      lines.push(bLine(`  ${c.dim}Press Enter or Esc to return...${c.reset}`));
+      lines.push(bLine("", COLS));
+      lines.push(bLine(`  ${c.bold}${c.brightCyan}══ GAME OVER ══${c.reset}`, COLS));
+      lines.push(bLine(`  Score: ${c.yellow}${state.score}${c.reset}  │  WPM: ${c.green}${wpm}${c.reset}  │  Accuracy: ${c.cyan}${acc}%${c.reset}  │  Words: ${c.white}${state.wordsTyped}${c.reset}`, COLS));
+      lines.push(bLine("", COLS));
+      lines.push(bLine(`  ${c.dim}Press Enter or Esc to return...${c.reset}`, COLS));
     }
 
     // Pad remaining rows
-    while (lines.length < ROWS - 1) lines.push(bLine(""));
+    while (lines.length < ROWS - 1) lines.push(bLine("", COLS));
 
     // Bottom border
     lines.push(`${c.cyan}╚${"═".repeat(COLS - 2)}╝${c.reset}`);
@@ -320,9 +323,9 @@ export function startTypingGame(
   };
 }
 
-function bLine(content: string): string {
+function bLine(content: string, cols: number): string {
   const stripped = content.replace(/\x1b\[[0-9;]*m/g, "");
-  const pad = COLS - 2 - stripped.length;
+  const pad = cols - 2 - stripped.length;
   return `${c.cyan}║${c.reset}${content}${" ".repeat(Math.max(0, pad))}${c.cyan}║${c.reset}`;
 }
 

@@ -2,14 +2,26 @@ import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
 
-import type { SceneContext, InputEmitter } from "../../src/types.js";
-import { COLS, ROWS } from "../../src/types.js";
+import type { SceneContext, InputEmitter, LayoutConfig } from "../../src/types.js";
+import { computeTerminalSize, computeLayout } from "../../src/types.js";
 
 import * as titleScene from "../../src/scenes/title.js";
 import * as helpScene from "../../src/scenes/help.js";
 import * as worldScene from "../../src/scenes/world.js";
 
+// ─── Font & layout configuration ─────────────────────────────────────────────
+
+const BASE_FONT_SIZE = 14; // Readable baseline font size (px)
+
+function computeSize(): { cols: number; rows: number; fontSize: number } {
+  const fontSize = BASE_FONT_SIZE;
+  const { cols, rows } = computeTerminalSize(window.innerWidth, window.innerHeight, fontSize);
+  return { cols, rows, fontSize };
+}
+
 // ─── Terminal setup ───────────────────────────────────────────────────────────
+
+const initialSize = computeSize();
 
 const term = new Terminal({
   cursorBlink: false,
@@ -17,9 +29,9 @@ const term = new Terminal({
   customGlyphs: true,
   rescaleOverlappingGlyphs: true,
   fontFamily: "'Roboto Mono', 'IBM Plex Mono', 'Fira Code', 'Menlo', monospace",
-  fontSize: computeFontSize(),
-  cols: COLS,
-  rows: ROWS,
+  fontSize: initialSize.fontSize,
+  cols: initialSize.cols,
+  rows: initialSize.rows,
   theme: {
     background: "#0a0a0a",
     foreground: "#c0c0c0",
@@ -47,27 +59,26 @@ const term = new Terminal({
   convertEol: true,
 });
 
+let currentLayout: LayoutConfig = computeLayout(initialSize.cols, initialSize.rows);
+
 const fitAddon = new FitAddon();
 term.loadAddon(fitAddon);
 term.open(document.getElementById("terminal")!);
 
-function computeFontSize(): number {
-  const vw = window.innerWidth;
-  const vh = window.innerHeight;
-  const charWidthRatio = 0.6;
-  const charHeightRatio = 1.2;
-  const fontByWidth = vw / (COLS * charWidthRatio);
-  const fontByHeight = vh / (ROWS * charHeightRatio);
-  return Math.max(4, Math.floor(Math.min(fontByWidth, fontByHeight)));
-}
-
-// Resize handler
+// Resize handler: recompute cols/rows from window size, resize terminal
 let resizeTimer: number | null = null;
 function handleResize() {
   if (resizeTimer) clearTimeout(resizeTimer);
   resizeTimer = window.setTimeout(() => {
-    const fontSize = computeFontSize();
+    const { cols, rows, fontSize } = computeSize();
+    // Update terminal dimensions
     term.options.fontSize = fontSize;
+    term.resize(cols, rows);
+    // Update layout
+    currentLayout = computeLayout(cols, rows);
+    ctx.cols = cols;
+    ctx.rows = rows;
+    ctx.layout = currentLayout;
     // Re-render current scene
     if (currentSceneName) {
       navigate(currentSceneName, currentSceneData);
@@ -151,8 +162,9 @@ const ctx: SceneContext = {
   navigate,
   cleanup,
   exit,
-  cols: COLS,
-  rows: ROWS,
+  cols: initialSize.cols,
+  rows: initialSize.rows,
+  layout: currentLayout,
 };
 
 // ─── Start ────────────────────────────────────────────────────────────────────

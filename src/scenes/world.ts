@@ -1,5 +1,5 @@
-import type { SceneContext, GameState, PlayerState, InputMode, ChatMessage, Bubble, ServerMessage } from "../types.js";
-import { COLS, ROWS, VIEWPORT_W, VIEWPORT_H, CHUNK_SIZE } from "../types.js";
+import type { SceneContext, GameState, PlayerState, InputMode, ChatMessage, Bubble, ServerMessage, LayoutConfig } from "../types.js";
+import { CHUNK_SIZE } from "../types.js";
 import { renderFrame, hideCursor } from "../render.js";
 import { updateChunks, getBiome, getBuildingName } from "../world/chunk.js";
 import { movePlayer } from "../player/movement.js";
@@ -13,6 +13,7 @@ let gameState: GameState | null = null;
 let netClient: NetClient | null = null;
 let activeMinigame: { stop: () => void } | null = null;
 let currentCtx: SceneContext | null = null;
+let currentLayout: LayoutConfig | null = null;
 let exploredTiles = new Set<string>();
 let lastMoveDirection = { dx: 0, dy: 0 };
 
@@ -55,8 +56,11 @@ export function enter(ctx: SceneContext, data?: unknown): void {
     worldSeed,
   };
 
+  // Store layout
+  currentLayout = ctx.layout;
+
   // Generate initial chunks
-  updateChunks(gameState.chunks, worldSeed, player.worldX, player.worldY, player.z, VIEWPORT_W, VIEWPORT_H);
+  updateChunks(gameState.chunks, worldSeed, player.worldX, player.worldY, player.z, currentLayout.viewportW, currentLayout.viewportH);
 
   // Find walkable spawn
   ensureWalkableSpawn(gameState);
@@ -97,6 +101,7 @@ export function exit(ctx: SceneContext): void {
     netClient = null;
   }
   gameState = null;
+  currentLayout = null;
   exploredTiles = new Set();
 }
 
@@ -107,13 +112,16 @@ function tick(ctx: SceneContext): void {
 
   gameState.tick++;
 
+  // Update layout from ctx in case of resize
+  currentLayout = ctx.layout;
+
   // Expire old bubbles
   gameState.bubbles = gameState.bubbles.filter(
     b => gameState!.tick - b.createdTick < b.duration + 20
   );
 
   // Render
-  const frame = renderFrame(gameState);
+  const frame = renderFrame(gameState, currentLayout);
   ctx.writeFrame(frame);
 }
 
@@ -190,8 +198,8 @@ function handleMoveInput(ctx: SceneContext, key: string): void {
         gameState.player.worldX,
         gameState.player.worldY,
         gameState.player.z,
-        VIEWPORT_W,
-        VIEWPORT_H,
+        currentLayout!.viewportW,
+        currentLayout!.viewportH,
       );
       // Update camera
       updateCamera(gameState);
@@ -351,6 +359,7 @@ function launchTypingMinigame(): void {
       currentCtx.stdin.on("data", keyHandler);
       tickInterval = setInterval(() => tick(currentCtx!), TICK_MS);
     },
+    currentLayout!,
   );
 }
 
@@ -374,7 +383,7 @@ function changeFloor(state: GameState, delta: number): void {
 
   state.player.z = newZ;
   state.chunks.clear();
-  updateChunks(state.chunks, state.worldSeed, state.player.worldX, state.player.worldY, state.player.z, VIEWPORT_W, VIEWPORT_H);
+  updateChunks(state.chunks, state.worldSeed, state.player.worldX, state.player.worldY, state.player.z, currentLayout!.viewportW, currentLayout!.viewportH);
 
   const buildingName = getBuildingName(cx, cy);
   addSystemMessage(state, `${delta > 0 ? "↑" : "↓"} Floor ${newZ + 1} - ${buildingName}`);
@@ -386,8 +395,8 @@ function changeFloor(state: GameState, delta: number): void {
 // ─── Camera ───────────────────────────────────────────────────────────────────
 
 function updateCamera(state: GameState): void {
-  state.camera.x = state.player.worldX - Math.floor(VIEWPORT_W / 2);
-  state.camera.y = state.player.worldY - Math.floor(VIEWPORT_H / 2);
+  state.camera.x = state.player.worldX - Math.floor(currentLayout!.viewportW / 2);
+  state.camera.y = state.player.worldY - Math.floor(currentLayout!.viewportH / 2);
 }
 
 // ─── Exploration tracking ─────────────────────────────────────────────────────

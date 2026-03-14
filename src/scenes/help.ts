@@ -1,6 +1,5 @@
 import type { SceneContext } from "../types.js";
 import { c, hideCursor } from "../render.js";
-import { COLS, ROWS } from "../types.js";
 
 let keyHandler: ((key: string) => void) | null = null;
 
@@ -40,18 +39,20 @@ const HELP_TEXT = [
 ];
 
 export function enter(ctx: SceneContext): void {
+  const COLS = ctx.cols;
+  const ROWS = ctx.rows;
   const lines: string[] = [];
   lines.push(`${c.cyan}╔${"═".repeat(COLS - 2)}╗${c.reset}`);
 
-  const topPad = 6;
-  for (let i = 0; i < topPad; i++) lines.push(bLine(""));
+  const topPad = Math.max(2, Math.floor((ROWS - HELP_TEXT.length - 4) / 3));
+  for (let i = 0; i < topPad; i++) lines.push(bLine("", COLS));
 
   for (const line of HELP_TEXT) {
     const pad = 4;
-    lines.push(bLine(`${" ".repeat(pad)}${line}`));
+    lines.push(bLine(`${" ".repeat(pad)}${line}`, COLS));
   }
 
-  while (lines.length < ROWS - 1) lines.push(bLine(""));
+  while (lines.length < ROWS - 1) lines.push(bLine("", COLS));
   lines.push(`${c.cyan}╚${"═".repeat(COLS - 2)}╝${c.reset}`);
 
   ctx.writeFrame(hideCursor + "\x1b[H" + lines.join("\n"));
@@ -69,8 +70,8 @@ export function exit(ctx: SceneContext): void {
   }
 }
 
-function bLine(content: string): string {
+function bLine(content: string, cols: number): string {
   const stripped = content.replace(/\x1b\[[0-9;]*m/g, "");
-  const pad = COLS - 2 - stripped.length;
+  const pad = cols - 2 - stripped.length;
   return `${c.cyan}║${c.reset}${content}${" ".repeat(Math.max(0, pad))}${c.cyan}║${c.reset}`;
 }
