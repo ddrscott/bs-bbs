@@ -74,8 +74,8 @@ export const TILES = {
   tile_floor: tile("·", `${DIM}${CYAN}`, BG_FLOOR, true),
 
   // Doors
-  doorClosed: tile("+", BRIGHT_YELLOW, BG_DARK, true, true, "door", "Door"),
-  doorOpen: tile("▒", BRIGHT_YELLOW, BG_FLOOR, true, false, undefined, "Doorway"),
+  doorClosed: tile("+", "\x1b[38;5;130m", BG_DARK, true, true, "door", "Door"),
+  doorOpen: tile("▒", "\x1b[38;5;130m", BG_FLOOR, true, false, undefined, "Doorway"),
 
   // Furniture
   desk: tile("╤", YELLOW, BG_FLOOR, false, false, undefined, "Desk"),
