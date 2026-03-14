@@ -1,5 +1,6 @@
-import type { GameState, Bubble, ChatMessage, PlayerState, Tile, Chunk } from "./types.js";
-import { COLS, ROWS, VIEWPORT_W, VIEWPORT_H, CHAT_LINES, CHUNK_SIZE } from "./types.js";
+import type { GameState, ChatMessage } from "./types.js";
+import { COLS, VIEWPORT_W, VIEWPORT_H, CHAT_LINES, CHUNK_SIZE } from "./types.js";
+import { getBiome, getBuildingName } from "./world/chunk.js";
 
 // ─── ANSI helpers ─────────────────────────────────────────────────────────────
 
@@ -332,7 +333,20 @@ export function renderFrame(state: GameState): string {
   lines.push(`${c.cyan}╔${"═".repeat(COLS - 2)}╗${c.reset}`);
 
   // ── Status bar ──
-  const loc = `Floor ${state.player.z + 1}`;
+  const playerCx = Math.floor(state.player.worldX / CHUNK_SIZE);
+  const playerCy = Math.floor(state.player.worldY / CHUNK_SIZE);
+  const biome = getBiome(playerCx, playerCy);
+  let loc: string;
+  if (biome === "building") {
+    const name = getBuildingName(playerCx, playerCy);
+    loc = `${name} - Floor ${state.player.z + 1}`;
+  } else if (biome === "plaza") {
+    loc = "Plaza";
+  } else if (biome === "park") {
+    loc = "Park";
+  } else {
+    loc = "Street";
+  }
   const lvl = `Lv.${state.player.level}`;
   const xpBar = renderBar(state.player.xp, xpForLevel(state.player.level), 10);
   const hp = "♥".repeat(Math.ceil(state.player.hp / 20));

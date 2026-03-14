@@ -294,15 +294,23 @@ export function startTypingGame(
     writeFrame(hideCursor + "\x1b[H" + lines.join("\n"));
   }
 
-  // Start
+  // Start with a brief grace period to ignore stale movement keypresses
+  let ready = false;
   spawnWord();
   spawnWord();
   const tickTimer = setInterval(gameTick, 50);
-  stdin.on("data", handleKey);
+
+  function handleKeyGuarded(key: string): void {
+    if (!ready) return; // Ignore keys during grace period
+    handleKey(key);
+  }
+
+  stdin.on("data", handleKeyGuarded);
+  setTimeout(() => { ready = true; }, 200);
 
   function cleanup(): void {
     clearInterval(tickTimer);
-    stdin.removeListener("data", handleKey);
+    stdin.removeListener("data", handleKeyGuarded);
   }
 
   return {
