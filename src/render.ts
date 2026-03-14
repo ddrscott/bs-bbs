@@ -626,7 +626,17 @@ function renderInfoPanel(state: GameState, width: number, rows: number): string[
 
 // ─── Status bar builder ────────────────────────────────────────────────────
 
-function renderStatusBar(state: GameState, width: number): string {
+function renderStatusBar(state: GameState, width: number, layout?: LayoutConfig): string {
+  // On mobile in chat mode, show typing input in the status bar (always visible above keyboard)
+  if (layout?.mobile && state.inputMode === "chat") {
+    const maxInput = width - 8;
+    const visibleInput = state.chatInput.length > maxInput
+      ? state.chatInput.slice(state.chatInput.length - maxInput)
+      : state.chatInput;
+    const content = ` ${c.dim}say:${c.reset} ${c.bold}${visibleInput}${c.reset}\u2588`;
+    return padLine(content, width);
+  }
+
   const playerCx = Math.floor(state.player.worldX / CHUNK_SIZE);
   const playerCy = Math.floor(state.player.worldY / CHUNK_SIZE);
   const biome = getBiome(playerCx, playerCy);
@@ -719,37 +729,53 @@ function renderStackedFrame(state: GameState, layout: LayoutConfig): string {
   lines.push(`${c.cyan}╔${"═".repeat(COLS - 2)}╗${c.reset}`);
 
   // ── Status bar ──
-  const statusContent = renderStatusBar(state, COLS - 2);
+  const statusContent = renderStatusBar(state, COLS - 2, layout);
   lines.push(`${c.cyan}║${c.reset}${statusContent}${c.cyan}║${c.reset}`);
 
   // ── Divider ──
   lines.push(`${c.cyan}╠${"═".repeat(COLS - 2)}╣${c.reset}`);
 
-  // ── Game viewport ──
-  const buf = createFrameBuffer(VIEWPORT_W, VIEWPORT_H);
-  renderWorldToBuffer(buf, state, layout);
-  renderPlayersToBuffer(buf, state, layout);
-  renderMinimapToBuffer(buf, state, layout);
-  renderBubblesToBuffer(buf, state, layout);
-  renderEdgeArrowsToBuffer(buf, state, layout);
-
-  for (let y = 0; y < VIEWPORT_H; y++) {
-    lines.push(`${c.cyan}║${c.reset}${serializeRow(buf[y]!)}${c.reset}${c.cyan}║${c.reset}`);
-  }
-
-  // ── Chat panel (skip on mobile — messages show as in-world bubbles) ──
-  if (CHAT_LINES > 0) {
-    lines.push(`${c.cyan}╠${"═".repeat(COLS - 2)}╣${c.reset}`);
-
+  if (state.showChatHistory) {
+    // ── Full-screen chat history ──
     const chatWidth = COLS - 2;
-    const wrappedLines = renderChatLines(state.chatLog, chatWidth, CHAT_LINES, state);
-    for (let i = 0; i < CHAT_LINES; i++) {
+    const totalRows = VIEWPORT_H + (CHAT_LINES > 0 ? CHAT_LINES + 1 : 0); // viewport + chat panel rows
+    const wrappedLines = renderChatLines(state.chatLog, chatWidth, totalRows, state);
+    for (let i = 0; i < totalRows; i++) {
       const line = wrappedLines[i];
       if (line !== undefined) {
         const padLen = chatWidth - stripAnsi(line).length;
         lines.push(`${c.cyan}║${c.reset}${line}${" ".repeat(Math.max(0, padLen))}${c.cyan}║${c.reset}`);
       } else {
         lines.push(`${c.cyan}║${" ".repeat(chatWidth)}${c.cyan}║${c.reset}`);
+      }
+    }
+  } else {
+    // ── Game viewport ──
+    const buf = createFrameBuffer(VIEWPORT_W, VIEWPORT_H);
+    renderWorldToBuffer(buf, state, layout);
+    renderPlayersToBuffer(buf, state, layout);
+    renderMinimapToBuffer(buf, state, layout);
+    renderBubblesToBuffer(buf, state, layout);
+    renderEdgeArrowsToBuffer(buf, state, layout);
+
+    for (let y = 0; y < VIEWPORT_H; y++) {
+      lines.push(`${c.cyan}║${c.reset}${serializeRow(buf[y]!)}${c.reset}${c.cyan}║${c.reset}`);
+    }
+
+    // ── Chat panel (skip on mobile — messages show as in-world bubbles) ──
+    if (CHAT_LINES > 0) {
+      lines.push(`${c.cyan}╠${"═".repeat(COLS - 2)}╣${c.reset}`);
+
+      const chatWidth = COLS - 2;
+      const wrappedLines = renderChatLines(state.chatLog, chatWidth, CHAT_LINES, state);
+      for (let i = 0; i < CHAT_LINES; i++) {
+        const line = wrappedLines[i];
+        if (line !== undefined) {
+          const padLen = chatWidth - stripAnsi(line).length;
+          lines.push(`${c.cyan}║${c.reset}${line}${" ".repeat(Math.max(0, padLen))}${c.cyan}║${c.reset}`);
+        } else {
+          lines.push(`${c.cyan}║${" ".repeat(chatWidth)}${c.cyan}║${c.reset}`);
+        }
       }
     }
   }

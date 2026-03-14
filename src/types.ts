@@ -120,6 +120,7 @@ export interface GameState {
   chatInput: string;
   tick: number;
   showMinimap: boolean;
+  showChatHistory: boolean;
   worldSeed: number;
   worldSlug: string;
 }

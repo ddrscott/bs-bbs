@@ -249,9 +249,8 @@ function initTouch(): void {
 // Always init touch — works on tablets and touch-enabled laptops too
 initTouch();
 
-// ─── Mobile chat button ──────────────────────────────────────────────────────
-// A floating button on mobile that enters chat mode and focuses xterm's
-// built-in textarea so the virtual keyboard appears.
+// ─── Mobile chat history button ──────────────────────────────────────────────
+// A floating button on mobile that toggles between game view and chat history.
 
 function createMobileChatButton(): void {
   if (!isMobile) return;
@@ -259,7 +258,7 @@ function createMobileChatButton(): void {
   const btn = document.createElement("button");
   btn.id = "mobile-chat-btn";
   btn.textContent = "...";
-  btn.setAttribute("aria-label", "Open chat");
+  btn.setAttribute("aria-label", "Toggle chat history");
 
   Object.assign(btn.style, {
     position: "fixed",
@@ -285,9 +284,7 @@ function createMobileChatButton(): void {
   btn.addEventListener("click", (e) => {
     e.preventDefault();
     e.stopPropagation();
-    // Enter chat mode in-game and focus xterm for keyboard input
-    inputEmitter.emit("/");
-    term.focus();
+    worldScene.toggleChatHistory();
   });
 
   // Prevent touch from propagating to game touch controller

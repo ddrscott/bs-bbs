@@ -30,6 +30,11 @@ export function isTextInput(): boolean {
   return gameState?.inputMode === "chat";
 }
 
+/** Toggle chat history view */
+export function toggleChatHistory(): void {
+  if (gameState) gameState.showChatHistory = !gameState.showChatHistory;
+}
+
 export function enter(ctx: SceneContext, data?: unknown): void {
   const sceneData = data as { identity?: PlayerIdentity; worldSlug?: string } | undefined;
   const worldSlug = sceneData?.worldSlug ?? "lobby";
@@ -69,6 +74,7 @@ export function enter(ctx: SceneContext, data?: unknown): void {
     chatInput: "",
     tick: 0,
     showMinimap: true,
+    showChatHistory: false,
     worldSeed,
     worldSlug,
   };
@@ -191,6 +197,10 @@ function handleMoveInput(ctx: SceneContext, key: string): void {
     // M: toggle minimap
     case "m": case "M":
       gameState.showMinimap = !gameState.showMinimap;
+      return;
+    // H: toggle chat history
+    case "h": case "H":
+      gameState.showChatHistory = !gameState.showChatHistory;
       return;
     // E: interact
     case "e": case "E":
