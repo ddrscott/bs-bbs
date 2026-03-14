@@ -70,8 +70,8 @@ export const TILES = {
   tile_floor: tile("·", `${DIM}${CYAN}`, BG_FLOOR, true),
 
   // Doors
-  doorClosed: tile("+", YELLOW, BG_DARK, true, true, "door"),
-  doorOpen: tile("'", `${DIM}${YELLOW}`, BG_FLOOR, true),
+  doorClosed: tile("+", BRIGHT_YELLOW, BG_DARK, true, true, "door"),
+  doorOpen: tile("▒", BRIGHT_YELLOW, BG_FLOOR, true),
 
   // Furniture
   desk: tile("╤", YELLOW, BG_FLOOR, false),
