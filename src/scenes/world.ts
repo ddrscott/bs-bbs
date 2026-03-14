@@ -161,6 +161,11 @@ function handleMoveInput(ctx: SceneContext, key: string): void {
     case "s": case "S": dy = 1; break;
     case "a": case "A": dx = -1; break;
     case "d": case "D": dx = 1; break;
+    // Diagonals: QEZC
+    case "q": case "Q": dx = -1; dy = -1; break;
+    case "z": case "Z": dx = -1; dy = 1; break;
+    case "c": case "C": dx = 1; dy = 1; break;
+    case "x": case "X": dx = 1; dy = -1; break;
     // Arrow keys (ANSI escape sequences)
     case "\x1b[A": dy = -1; break;
     case "\x1b[B": dy = 1; break;
@@ -419,24 +424,27 @@ function updateCamera(state: GameState): void {
     return;
   }
 
-  const marginX = Math.floor(vpW * 0.25);
-  const marginY = Math.floor(vpH * 0.25);
+  // Elliptical dead zone: player can roam freely inside an ellipse
+  // centered on the viewport. Camera scrolls when player exits it.
+  const radiusX = vpW * 0.25; // semi-axis horizontal
+  const radiusY = vpH * 0.25; // semi-axis vertical
 
-  // Player position relative to current camera
-  const relX = state.player.worldX - state.camera.x;
-  const relY = state.player.worldY - state.camera.y;
+  // Player position relative to viewport center
+  const centerX = state.camera.x + vpW / 2;
+  const centerY = state.camera.y + vpH / 2;
+  const dx = state.player.worldX - centerX;
+  const dy = state.player.worldY - centerY;
 
-  // Adjust when player enters the outer 25% border
-  if (relX < marginX) {
-    state.camera.x = state.player.worldX - marginX;
-  } else if (relX > vpW - marginX) {
-    state.camera.x = state.player.worldX - vpW + marginX;
-  }
+  // Check if player is outside the ellipse: (dx/rx)^2 + (dy/ry)^2 > 1
+  const dist = (dx * dx) / (radiusX * radiusX) + (dy * dy) / (radiusY * radiusY);
 
-  if (relY < marginY) {
-    state.camera.y = state.player.worldY - marginY;
-  } else if (relY > vpH - marginY) {
-    state.camera.y = state.player.worldY - vpH + marginY;
+  if (dist > 1) {
+    // Push camera so player lands on the ellipse edge
+    const angle = Math.atan2(dy, dx);
+    const edgeX = radiusX * Math.cos(angle);
+    const edgeY = radiusY * Math.sin(angle);
+    state.camera.x = Math.round(state.player.worldX - edgeX - vpW / 2);
+    state.camera.y = Math.round(state.player.worldY - edgeY - vpH / 2);
   }
 }
 

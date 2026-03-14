@@ -122,11 +122,15 @@ export function createTouchController(opts: TouchOptions): TouchController {
   }
 
   function directionKey(dx: number, dy: number): string {
-    // 4-directional: pick the dominant axis
-    if (Math.abs(dx) > Math.abs(dy)) {
-      return dx > 0 ? "\x1b[C" : "\x1b[D"; // right / left
-    }
-    return dy > 0 ? "\x1b[B" : "\x1b[A"; // down / up
+    // 8-directional: use diagonals when both axes are significant
+    const ratio = Math.abs(dx) / (Math.abs(dy) + 0.001);
+    if (ratio > 2) return dx > 0 ? "\x1b[C" : "\x1b[D"; // clearly horizontal
+    if (ratio < 0.5) return dy > 0 ? "\x1b[B" : "\x1b[A"; // clearly vertical
+    // Diagonal: Q/X/Z/C keys
+    if (dx < 0 && dy < 0) return "q";
+    if (dx > 0 && dy < 0) return "x";
+    if (dx < 0 && dy > 0) return "z";
+    return "c"; // dx > 0 && dy > 0
   }
 
   function startMoving(key: string): void {
