@@ -5,10 +5,10 @@
  * so the rest of the game is completely unaware of touch input.
  *
  * Gestures:
- *   Swipe         → arrow key (repeating while held)
- *   Tap           → "e" (interact)
- *   Two-finger tap → "/" (open chat)
- *   Pinch         → zoom (adjusts font size)
+ *   Virtual joystick (left half)  → arrow keys (continuous while held)
+ *   Tap (right half)              → "e" (interact)
+ *   Two-finger tap                → "/" (open chat)
+ *   Pinch                         → zoom (adjusts font size)
  */
 
 export interface TouchController {
@@ -24,61 +24,127 @@ export interface TouchOptions {
   onZoom?: (delta: number) => void;
 }
 
-const SWIPE_THRESHOLD = 20; // px minimum to register a swipe
-const TAP_MAX_MOVE = 12;    // px — finger can drift this much and still be a tap
-const TAP_MAX_MS = 300;     // ms — held longer than this is not a tap
-const REPEAT_INITIAL = 200; // ms before first repeat
-const REPEAT_INTERVAL = 80; // ms between repeats (fast walk)
+// ─── Joystick config ────────────────────────────────────────────────────────
+
+const JOYSTICK_RADIUS = 50;       // Max radius of the joystick area (px)
+const JOYSTICK_DEADZONE = 12;     // px — inside this radius, no movement
+const MOVE_INTERVAL = 100;        // ms between movement ticks
+const TAP_MAX_MOVE = 15;          // px — finger can drift this much and still be a tap
+const TAP_MAX_MS = 250;           // ms — held longer than this is not a tap
+
+// Joystick visual styling
+const JOYSTICK_BASE_SIZE = 100;   // px diameter of the base circle
+const JOYSTICK_KNOB_SIZE = 44;    // px diameter of the knob
 
 export function createTouchController(opts: TouchOptions): TouchController {
   const { element, onInput, onZoom } = opts;
 
-  // ─── State ──────────────────────────────────────────────────────────
-  let touchStartX = 0;
-  let touchStartY = 0;
-  let touchStartTime = 0;
-  let touchCount = 0;
-  let swiped = false;
+  // ─── Joystick state ──────────────────────────────────────────────
+  let joystickActive = false;
+  let joystickOriginX = 0;
+  let joystickOriginY = 0;
+  let joystickTouchId: number | null = null;
+  let moveTimer: ReturnType<typeof setInterval> | null = null;
+  let currentMoveKey: string | null = null;
 
-  // Movement repeat (virtual d-pad while finger is held)
-  let repeatTimer: ReturnType<typeof setTimeout> | null = null;
-  let repeatKey: string | null = null;
+  // ─── Tap state (right side) ──────────────────────────────────────
+  let tapTouchId: number | null = null;
+  let tapStartX = 0;
+  let tapStartY = 0;
+  let tapStartTime = 0;
 
-  // Pinch zoom state
+  // ─── Pinch state ─────────────────────────────────────────────────
   let pinchStartDist = 0;
   let isPinching = false;
+  let touchCount = 0;
 
-  // ─── Helpers ────────────────────────────────────────────────────────
+  // ─── Joystick DOM elements ───────────────────────────────────────
+  let joystickBase: HTMLDivElement | null = null;
+  let joystickKnob: HTMLDivElement | null = null;
+
+  function createJoystickUI(x: number, y: number): void {
+    removeJoystickUI();
+
+    joystickBase = document.createElement("div");
+    Object.assign(joystickBase.style, {
+      position: "fixed",
+      left: `${x - JOYSTICK_BASE_SIZE / 2}px`,
+      top: `${y - JOYSTICK_BASE_SIZE / 2}px`,
+      width: `${JOYSTICK_BASE_SIZE}px`,
+      height: `${JOYSTICK_BASE_SIZE}px`,
+      borderRadius: "50%",
+      border: "2px solid rgba(0, 255, 255, 0.3)",
+      backgroundColor: "rgba(0, 255, 255, 0.05)",
+      pointerEvents: "none",
+      zIndex: "9999",
+      transition: "opacity 0.15s",
+    });
+
+    joystickKnob = document.createElement("div");
+    Object.assign(joystickKnob.style, {
+      position: "fixed",
+      left: `${x - JOYSTICK_KNOB_SIZE / 2}px`,
+      top: `${y - JOYSTICK_KNOB_SIZE / 2}px`,
+      width: `${JOYSTICK_KNOB_SIZE}px`,
+      height: `${JOYSTICK_KNOB_SIZE}px`,
+      borderRadius: "50%",
+      backgroundColor: "rgba(0, 255, 255, 0.25)",
+      border: "2px solid rgba(0, 255, 255, 0.5)",
+      pointerEvents: "none",
+      zIndex: "10000",
+    });
+
+    document.body.appendChild(joystickBase);
+    document.body.appendChild(joystickKnob);
+  }
+
+  function updateJoystickKnob(dx: number, dy: number): void {
+    if (!joystickKnob) return;
+    // Clamp to radius
+    const d = Math.sqrt(dx * dx + dy * dy);
+    const clampedD = Math.min(d, JOYSTICK_RADIUS);
+    const angle = Math.atan2(dy, dx);
+    const cx = clampedD * Math.cos(angle);
+    const cy = clampedD * Math.sin(angle);
+    joystickKnob.style.left = `${joystickOriginX + cx - JOYSTICK_KNOB_SIZE / 2}px`;
+    joystickKnob.style.top = `${joystickOriginY + cy - JOYSTICK_KNOB_SIZE / 2}px`;
+  }
+
+  function removeJoystickUI(): void {
+    if (joystickBase) { joystickBase.remove(); joystickBase = null; }
+    if (joystickKnob) { joystickKnob.remove(); joystickKnob = null; }
+  }
+
+  // ─── Helpers ──────────────────────────────────────────────────────
 
   function dist(x1: number, y1: number, x2: number, y2: number): number {
     return Math.sqrt((x2 - x1) ** 2 + (y2 - y1) ** 2);
   }
 
   function directionKey(dx: number, dy: number): string {
+    // 4-directional: pick the dominant axis
     if (Math.abs(dx) > Math.abs(dy)) {
       return dx > 0 ? "\x1b[C" : "\x1b[D"; // right / left
     }
     return dy > 0 ? "\x1b[B" : "\x1b[A"; // down / up
   }
 
-  function startRepeat(key: string): void {
-    stopRepeat();
-    repeatKey = key;
-    onInput(key);
-    repeatTimer = setTimeout(() => {
-      repeatTimer = setInterval(() => {
-        if (repeatKey) onInput(repeatKey);
-      }, REPEAT_INTERVAL);
-    }, REPEAT_INITIAL);
+  function startMoving(key: string): void {
+    if (key === currentMoveKey && moveTimer) return; // already moving this direction
+    stopMoving();
+    currentMoveKey = key;
+    onInput(key); // immediate first step
+    moveTimer = setInterval(() => {
+      if (currentMoveKey) onInput(currentMoveKey);
+    }, MOVE_INTERVAL);
   }
 
-  function stopRepeat(): void {
-    if (repeatTimer !== null) {
-      clearTimeout(repeatTimer);
-      clearInterval(repeatTimer);
-      repeatTimer = null;
+  function stopMoving(): void {
+    if (moveTimer !== null) {
+      clearInterval(moveTimer);
+      moveTimer = null;
     }
-    repeatKey = null;
+    currentMoveKey = null;
   }
 
   function pinchDistance(touches: TouchList): number {
@@ -88,30 +154,49 @@ export function createTouchController(opts: TouchOptions): TouchController {
     return dist(t0.clientX, t0.clientY, t1.clientX, t1.clientY);
   }
 
-  // ─── Event handlers ─────────────────────────────────────────────────
+  function getTouchById(touches: TouchList, id: number): Touch | null {
+    for (let i = 0; i < touches.length; i++) {
+      if (touches[i]!.identifier === id) return touches[i]!;
+    }
+    return null;
+  }
+
+  // ─── Event handlers ───────────────────────────────────────────────
 
   function onTouchStart(e: TouchEvent): void {
-    // Don't interfere with input fields
     if ((e.target as HTMLElement).tagName === "INPUT" || (e.target as HTMLElement).tagName === "TEXTAREA") return;
 
     touchCount = e.touches.length;
 
+    // Pinch zoom: two fingers
     if (touchCount === 2) {
-      // Start pinch tracking
       isPinching = true;
       pinchStartDist = pinchDistance(e.touches);
-      stopRepeat();
+      stopMoving();
+      removeJoystickUI();
+      joystickActive = false;
       e.preventDefault();
       return;
     }
 
-    if (touchCount === 1) {
-      const touch = e.touches[0]!;
-      touchStartX = touch.clientX;
-      touchStartY = touch.clientY;
-      touchStartTime = Date.now();
-      swiped = false;
-      isPinching = false;
+    if (touchCount !== 1) { e.preventDefault(); return; }
+
+    const touch = e.changedTouches[0]!;
+    const screenMidX = window.innerWidth / 2;
+
+    if (touch.clientX < screenMidX) {
+      // Left half → joystick
+      joystickActive = true;
+      joystickTouchId = touch.identifier;
+      joystickOriginX = touch.clientX;
+      joystickOriginY = touch.clientY;
+      createJoystickUI(touch.clientX, touch.clientY);
+    } else {
+      // Right half → tap zone (interact, chat)
+      tapTouchId = touch.identifier;
+      tapStartX = touch.clientX;
+      tapStartY = touch.clientY;
+      tapStartTime = Date.now();
     }
 
     e.preventDefault();
@@ -120,35 +205,36 @@ export function createTouchController(opts: TouchOptions): TouchController {
   function onTouchMove(e: TouchEvent): void {
     if ((e.target as HTMLElement).tagName === "INPUT" || (e.target as HTMLElement).tagName === "TEXTAREA") return;
 
+    // Pinch handling
     if (isPinching && e.touches.length >= 2) {
       const currentDist = pinchDistance(e.touches);
       if (pinchStartDist > 0) {
         const ratio = currentDist / pinchStartDist;
         if (Math.abs(ratio - 1) > 0.1) {
           onZoom?.(ratio > 1 ? 1 : -1);
-          pinchStartDist = currentDist; // reset for continuous zoom
+          pinchStartDist = currentDist;
         }
       }
       e.preventDefault();
       return;
     }
 
-    if (e.touches.length !== 1) return;
+    // Joystick drag
+    if (joystickActive && joystickTouchId !== null) {
+      const touch = getTouchById(e.touches, joystickTouchId);
+      if (!touch) return;
 
-    const touch = e.touches[0]!;
-    const dx = touch.clientX - touchStartX;
-    const dy = touch.clientY - touchStartY;
-    const d = Math.sqrt(dx * dx + dy * dy);
+      const dx = touch.clientX - joystickOriginX;
+      const dy = touch.clientY - joystickOriginY;
+      const d = Math.sqrt(dx * dx + dy * dy);
 
-    if (d > SWIPE_THRESHOLD && !swiped) {
-      swiped = true;
-      const key = directionKey(dx, dy);
-      startRepeat(key);
-    } else if (swiped && d > SWIPE_THRESHOLD) {
-      // Update direction if finger changes direction significantly
-      const key = directionKey(dx, dy);
-      if (key !== repeatKey) {
-        startRepeat(key);
+      updateJoystickKnob(dx, dy);
+
+      if (d > JOYSTICK_DEADZONE) {
+        const key = directionKey(dx, dy);
+        startMoving(key);
+      } else {
+        stopMoving();
       }
     }
 
@@ -158,29 +244,41 @@ export function createTouchController(opts: TouchOptions): TouchController {
   function onTouchEnd(e: TouchEvent): void {
     if ((e.target as HTMLElement).tagName === "INPUT" || (e.target as HTMLElement).tagName === "TEXTAREA") return;
 
-    stopRepeat();
-
     if (isPinching) {
-      isPinching = false;
+      if (e.touches.length < 2) {
+        isPinching = false;
+      }
       e.preventDefault();
       return;
     }
 
-    const elapsed = Date.now() - touchStartTime;
+    for (let i = 0; i < e.changedTouches.length; i++) {
+      const touch = e.changedTouches[i]!;
 
-    // Two-finger tap → open chat
-    if (touchCount >= 2 && elapsed < TAP_MAX_MS) {
-      onInput("/");
-      e.preventDefault();
-      return;
-    }
+      // Joystick released
+      if (touch.identifier === joystickTouchId) {
+        joystickActive = false;
+        joystickTouchId = null;
+        stopMoving();
+        removeJoystickUI();
+      }
 
-    if (!swiped && elapsed < TAP_MAX_MS && e.changedTouches.length === 1) {
-      const touch = e.changedTouches[0]!;
-      const d = dist(touchStartX, touchStartY, touch.clientX, touch.clientY);
-      if (d < TAP_MAX_MOVE) {
-        // Single tap → interact
-        onInput("e");
+      // Tap zone released
+      if (touch.identifier === tapTouchId) {
+        const elapsed = Date.now() - tapStartTime;
+        const d = dist(tapStartX, tapStartY, touch.clientX, touch.clientY);
+
+        if (d < TAP_MAX_MOVE && elapsed < TAP_MAX_MS) {
+          // Two-finger tap → chat
+          if (touchCount >= 2) {
+            onInput("/");
+          } else {
+            // Single tap → interact
+            onInput("e");
+          }
+        }
+
+        tapTouchId = null;
       }
     }
 
@@ -188,7 +286,7 @@ export function createTouchController(opts: TouchOptions): TouchController {
     e.preventDefault();
   }
 
-  // ─── Attach ─────────────────────────────────────────────────────────
+  // ─── Attach ───────────────────────────────────────────────────────
 
   element.addEventListener("touchstart", onTouchStart, { passive: false });
   element.addEventListener("touchmove", onTouchMove, { passive: false });
@@ -197,7 +295,8 @@ export function createTouchController(opts: TouchOptions): TouchController {
 
   return {
     destroy() {
-      stopRepeat();
+      stopMoving();
+      removeJoystickUI();
       element.removeEventListener("touchstart", onTouchStart);
       element.removeEventListener("touchmove", onTouchMove);
       element.removeEventListener("touchend", onTouchEnd);

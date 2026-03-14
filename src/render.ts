@@ -475,7 +475,7 @@ export function renderFrame(state: GameState, layout: LayoutConfig = DEFAULT_LAY
         inputLine += " ".repeat(Math.max(1, gap)) + chatHint;
       }
     } else if (layout.mobile) {
-      inputLine = ` ${c.dim}swipe to walk${c.reset} ${c.dim}·${c.reset} ${c.dim}tap to interact${c.reset}`;
+      inputLine = ` ${c.dim}drag left to walk${c.reset} ${c.dim}·${c.reset} ${c.dim}tap right to interact${c.reset}`;
     } else {
       inputLine = ` ${c.dim}press ${c.reset}/${c.dim} to say something${c.reset}`;
     }
