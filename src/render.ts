@@ -279,6 +279,8 @@ export function renderMinimapToBuffer(
   layout: LayoutConfig = DEFAULT_LAYOUT,
 ): void {
   if (!state.showMinimap) return;
+  // On mobile, skip the minimap — use edge arrows instead
+  if (layout.mobile) return;
   const { viewportW: VIEWPORT_W, viewportH: VIEWPORT_H } = layout;
 
   // Scale minimap to ~30% of viewport, portrait on mobile, landscape on desktop
@@ -367,6 +369,54 @@ export function renderMinimapToBuffer(
   }
 }
 
+// ─── Render off-screen player arrows ─────────────────────────────────────────
+// On mobile (or when minimap is off), show arrows at viewport edges pointing
+// toward nearby players who are off-screen.
+
+export function renderEdgeArrowsToBuffer(
+  buf: Cell[][],
+  state: GameState,
+  layout: LayoutConfig = DEFAULT_LAYOUT,
+): void {
+  const { viewportW: VPW, viewportH: VPH } = layout;
+  const { camera, player, remotePlayers } = state;
+  const arrowFg = "\x1b[1m\x1b[92m"; // bright green
+
+  for (const [, rp] of remotePlayers) {
+    if (rp.z !== player.z) continue;
+
+    // Screen position of remote player
+    const sx = rp.worldX - camera.x;
+    const sy = rp.worldY - camera.y;
+
+    // Skip if already visible
+    if (sx >= 0 && sx < VPW && sy >= 0 && sy < VPH) continue;
+
+    // Skip if too far away (beyond 2x viewport)
+    if (Math.abs(sx - VPW / 2) > VPW || Math.abs(sy - VPH / 2) > VPH) continue;
+
+    // Clamp to edge and pick arrow character
+    let ax: number, ay: number, arrow: string;
+    if (Math.abs(sx - VPW / 2) / VPW > Math.abs(sy - VPH / 2) / VPH) {
+      // Primarily horizontal
+      ax = sx < 0 ? 0 : VPW - 1;
+      ay = Math.max(1, Math.min(VPH - 2, Math.round(sy)));
+      arrow = sx < 0 ? "<" : ">";
+    } else {
+      // Primarily vertical
+      ax = Math.max(1, Math.min(VPW - 2, Math.round(sx)));
+      ay = sy < 0 ? 0 : VPH - 1;
+      arrow = sy < 0 ? "^" : "v";
+    }
+
+    // Don't overwrite existing arrows — first player wins the slot
+    const cell = buf[ay]?.[ax];
+    if (cell && !"<>^v".includes(cell.char)) {
+      buf[ay]![ax] = { char: arrow, fg: arrowFg, bg: "" };
+    }
+  }
+}
+
 // ─── Serialize frame buffer to ANSI string ────────────────────────────────────
 
 function serializeRow(row: Cell[]): string {
@@ -411,6 +461,7 @@ function renderSplitFrame(state: GameState, layout: LayoutConfig): string {
   renderPlayersToBuffer(buf, state, layout);
   renderMinimapToBuffer(buf, state, layout);
   renderBubblesToBuffer(buf, state, layout);
+  renderEdgeArrowsToBuffer(buf, state, layout);
 
   // ── Build right panel status bar ──
   const statusContent = renderStatusBar(state, mainW);
@@ -673,6 +724,7 @@ function renderStackedFrame(state: GameState, layout: LayoutConfig): string {
   renderPlayersToBuffer(buf, state, layout);
   renderMinimapToBuffer(buf, state, layout);
   renderBubblesToBuffer(buf, state, layout);
+  renderEdgeArrowsToBuffer(buf, state, layout);
 
   for (let y = 0; y < VIEWPORT_H; y++) {
     lines.push(`${c.cyan}║${c.reset}${serializeRow(buf[y]!)}${c.reset}${c.cyan}║${c.reset}`);
