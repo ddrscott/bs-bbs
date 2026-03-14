@@ -1,7 +1,7 @@
 import type { Tile, Room, RoomType } from "../types.js";
 import { CHUNK_SIZE } from "../types.js";
 import { TILES } from "./tiles.js";
-import { Rng } from "./seed.js";
+import { Rng, hashCoords } from "./seed.js";
 import { placeArtInBuilding, getArtPool } from "./art.js";
 
 // ─── BSP Tree ─────────────────────────────────────────────────────────────────
@@ -16,25 +16,26 @@ interface BSPNode {
   room?: Room;
 }
 
-function splitBSP(rng: Rng, node: BSPNode, depth: number): void {
-  if (depth <= 0 || node.w < 12 || node.h < 12) return;
+function splitBSP(rng: Rng, node: BSPNode, depth: number, minSize: number = 12): void {
+  if (depth <= 0 || node.w < minSize || node.h < minSize) return;
 
   const splitH = node.w > node.h ? false : node.h > node.w ? true : rng.chance(0.5);
+  const minHalf = Math.max(6, Math.floor(minSize / 2));
 
   if (splitH) {
     const split = rng.int(Math.floor(node.h * 0.35), Math.floor(node.h * 0.65));
-    if (split < 6 || node.h - split < 6) return;
+    if (split < minHalf || node.h - split < minHalf) return;
     node.left = { x: node.x, y: node.y, w: node.w, h: split };
     node.right = { x: node.x, y: node.y + split, w: node.w, h: node.h - split };
   } else {
     const split = rng.int(Math.floor(node.w * 0.35), Math.floor(node.w * 0.65));
-    if (split < 6 || node.w - split < 6) return;
+    if (split < minHalf || node.w - split < minHalf) return;
     node.left = { x: node.x, y: node.y, w: split, h: node.h };
     node.right = { x: node.x + split, y: node.y, w: node.w - split, h: node.h };
   }
 
-  splitBSP(rng, node.left, depth - 1);
-  splitBSP(rng, node.right, depth - 1);
+  splitBSP(rng, node.left, depth - 1, minSize);
+  splitBSP(rng, node.right, depth - 1, minSize);
 }
 
 function collectLeaves(node: BSPNode): BSPNode[] {
@@ -45,35 +46,80 @@ function collectLeaves(node: BSPNode): BSPNode[] {
   return leaves;
 }
 
-// ─── Room type assignment ─────────────────────────────────────────────────────
+// ─── Office Biome Types ──────────────────────────────────────────────────────
 
-const ROOM_TYPES: RoomType[] = [
-  "office", "office", "office",
-  "conference",
-  "break_room",
-  "server_room",
-  "bathroom",
-  "lobby",
-];
+/** Size category: controls BSP depth and min room size */
+type SizeCategory = "small" | "medium" | "large" | "xl";
 
-function assignRoomType(rng: Rng, index: number, total: number): RoomType {
-  if (index === 0) return "lobby";
-  if (index === total - 1 && total > 3) return "break_room";
-  return rng.pick(ROOM_TYPES);
+/** Layout style: controls room type distribution */
+type LayoutStyle = "cubicle_farm" | "open_plan" | "private_offices" | "conference_heavy" | "reception_wing";
+
+/** Furnishing theme: controls what furniture goes in rooms */
+type FurnishingTheme = "standard" | "startup" | "corporate" | "creative" | "sparse";
+
+interface OfficeBiome {
+  size: SizeCategory;
+  layout: LayoutStyle;
+  theme: FurnishingTheme;
 }
 
-// ─── Furniture placement ──────────────────────────────────────────────────────
+/** Derive biome from seed using independent noise layers */
+function deriveOfficeBiome(seed: number): OfficeBiome {
+  // Use three independent hash layers so each axis varies independently
+  const sizeRng = new Rng(hashCoords(seed, 111, 222));
+  const layoutRng = new Rng(hashCoords(seed, 333, 444));
+  const themeRng = new Rng(hashCoords(seed, 555, 666));
 
-function furnishRoom(tiles: Tile[][], room: Room, rng: Rng): void {
+  const sizes: SizeCategory[] = ["small", "medium", "medium", "large", "xl"];
+  const layouts: LayoutStyle[] = ["cubicle_farm", "open_plan", "private_offices", "conference_heavy", "reception_wing"];
+  const themes: FurnishingTheme[] = ["standard", "startup", "corporate", "creative", "sparse"];
+
+  return {
+    size: sizeRng.pick(sizes),
+    layout: layoutRng.pick(layouts),
+    theme: themeRng.pick(themes),
+  };
+}
+
+// ─── Size → BSP parameters ──────────────────────────────────────────────────
+
+function getBSPParams(size: SizeCategory): { depth: number; minSize: number } {
+  switch (size) {
+    case "small": return { depth: 5, minSize: 10 };   // Many small rooms
+    case "medium": return { depth: 4, minSize: 12 };   // Default
+    case "large": return { depth: 3, minSize: 16 };    // Fewer, larger rooms
+    case "xl": return { depth: 2, minSize: 22 };       // Very few, huge rooms
+  }
+}
+
+// ─── Layout → Room type assignment ──────────────────────────────────────────
+
+const LAYOUT_ROOM_POOLS: Record<LayoutStyle, RoomType[]> = {
+  cubicle_farm: ["office", "office", "office", "office", "office", "break_room", "bathroom"],
+  open_plan: ["office", "office", "conference", "break_room", "lobby"],
+  private_offices: ["office", "office", "office", "conference", "server_room", "bathroom"],
+  conference_heavy: ["conference", "conference", "conference", "office", "lobby", "break_room"],
+  reception_wing: ["lobby", "lobby", "office", "conference", "break_room", "bathroom"],
+};
+
+function assignRoomType(rng: Rng, index: number, total: number, layout: LayoutStyle): RoomType {
+  if (index === 0) return "lobby";
+  if (index === total - 1 && total > 3) return "break_room";
+  return rng.pick(LAYOUT_ROOM_POOLS[layout]);
+}
+
+// ─── Theme-aware furniture placement ────────────────────────────────────────
+
+function furnishRoom(tiles: Tile[][], room: Room, rng: Rng, theme: FurnishingTheme): void {
   switch (room.type) {
     case "office":
-      placeOffice(tiles, room, rng);
+      placeThemedOffice(tiles, room, rng, theme);
       break;
     case "conference":
-      placeConference(tiles, room, rng);
+      placeThemedConference(tiles, room, rng, theme);
       break;
     case "break_room":
-      placeBreakRoom(tiles, room, rng);
+      placeThemedBreakRoom(tiles, room, rng, theme);
       break;
     case "server_room":
       placeServerRoom(tiles, room, rng);
@@ -82,15 +128,40 @@ function furnishRoom(tiles: Tile[][], room: Room, rng: Rng): void {
       placeBathroom(tiles, room, rng);
       break;
     case "lobby":
-      placeLobby(tiles, room, rng);
+      placeThemedLobby(tiles, room, rng, theme);
       break;
     default:
       break;
   }
 }
 
-function placeOffice(tiles: Tile[][], room: Room, rng: Rng): void {
-  // Place desks in rows with chairs and computers
+// ─── Themed office placement ────────────────────────────────────────────────
+
+function placeThemedOffice(tiles: Tile[][], room: Room, rng: Rng, theme: FurnishingTheme): void {
+  // Apply themed floor first
+  applyThemedFloor(tiles, room, theme);
+
+  switch (theme) {
+    case "startup":
+      placeStartupOffice(tiles, room, rng);
+      break;
+    case "corporate":
+      placeCorporateOffice(tiles, room, rng);
+      break;
+    case "creative":
+      placeCreativeOffice(tiles, room, rng);
+      break;
+    case "sparse":
+      placeSparseOffice(tiles, room, rng);
+      break;
+    default:
+      placeStandardOffice(tiles, room, rng);
+      break;
+  }
+}
+
+function placeStandardOffice(tiles: Tile[][], room: Room, rng: Rng): void {
+  // Original desk-row layout
   for (let y = room.y + 2; y < room.y + room.h - 2; y += 3) {
     for (let x = room.x + 2; x < room.x + room.w - 2; x += 4) {
       tiles[y]![x] = { ...TILES.desk };
@@ -102,104 +173,342 @@ function placeOffice(tiles: Tile[][], room: Room, rng: Rng): void {
       }
     }
   }
-  // Filing cabinet in corner
-  if (rng.chance(0.6)) {
-    tiles[room.y + 1]![room.x + room.w - 2] = { ...TILES.filing };
-  }
-  // Plant
-  if (rng.chance(0.4)) {
-    tiles[room.y + 1]![room.x + 1] = { ...TILES.plant };
-  }
+  if (rng.chance(0.6)) tiles[room.y + 1]![room.x + room.w - 2] = { ...TILES.filing };
+  if (rng.chance(0.4)) tiles[room.y + 1]![room.x + 1] = { ...TILES.plant };
 }
 
-function placeConference(tiles: Tile[][], room: Room, rng: Rng): void {
-  // Long table in center
-  const tableY = room.y + Math.floor(room.h / 2);
-  for (let x = room.x + 2; x < room.x + room.w - 2; x++) {
-    tiles[tableY]![x] = { ...TILES.table };
+function placeStartupOffice(tiles: Tile[][], room: Room, rng: Rng): void {
+  // Standing desks along walls, beanbags in open space, whiteboard
+  for (let x = room.x + 2; x < room.x + room.w - 2; x += 3) {
+    tiles[room.y + 1]![x] = { ...TILES.standingDesk };
+    if (x + 1 < room.x + room.w - 1) {
+      tiles[room.y + 1]![x + 1] = { ...TILES.computer };
+    }
   }
-  // Chairs on both sides
-  for (let x = room.x + 2; x < room.x + room.w - 2; x += 2) {
-    if (tableY - 1 >= room.y + 1) tiles[tableY - 1]![x] = { ...TILES.chair };
-    if (tableY + 1 < room.y + room.h - 1) tiles[tableY + 1]![x] = { ...TILES.chair };
-  }
-  // Whiteboard on wall
-  if (rng.chance(0.7)) {
-    tiles[room.y + 1]![room.x + Math.floor(room.w / 2)] = { ...TILES.whiteboard };
-  }
-}
-
-function placeBreakRoom(tiles: Tile[][], room: Room, rng: Rng): void {
-  // Water cooler
-  tiles[room.y + 1]![room.x + 1] = { ...TILES.waterCooler };
-  // Vending machine
-  tiles[room.y + 1]![room.x + room.w - 2] = { ...TILES.vendingMachine };
-  // Coffee machine
-  if (room.w > 6) {
-    tiles[room.y + 1]![room.x + 3] = { ...TILES.coffeeMachine };
-  }
-  // Tables and chairs
+  // Beanbags scattered in center
   const midY = room.y + Math.floor(room.h / 2);
   const midX = room.x + Math.floor(room.w / 2);
-  tiles[midY]![midX] = { ...TILES.table };
-  if (midX - 1 >= room.x + 1) tiles[midY]![midX - 1] = { ...TILES.chair };
-  if (midX + 1 < room.x + room.w - 1) tiles[midY]![midX + 1] = { ...TILES.chair };
-  // Couch
-  if (rng.chance(0.5) && room.h > 6) {
-    tiles[room.y + room.h - 2]![room.x + 1] = { ...TILES.couch };
+  tiles[midY]![midX] = { ...TILES.beanbag };
+  if (midX + 2 < room.x + room.w - 1) tiles[midY]![midX + 2] = { ...TILES.beanbag };
+  if (midY + 1 < room.y + room.h - 1 && midX - 1 > room.x) {
+    tiles[midY + 1]![midX - 1] = { ...TILES.beanbag };
+  }
+  // Whiteboard on wall
+  if (rng.chance(0.8)) {
+    tiles[room.y + 1]![room.x + Math.floor(room.w / 2)] = { ...TILES.whiteboard };
+  }
+  // Plants - startups love plants
+  if (rng.chance(0.7)) tiles[room.y + room.h - 2]![room.x + 1] = { ...TILES.plant };
+  if (rng.chance(0.5)) tiles[room.y + room.h - 2]![room.x + room.w - 2] = { ...TILES.plant };
+}
+
+function placeCorporateOffice(tiles: Tile[][], room: Room, rng: Rng): void {
+  // Large mahogany desk centered, leather chair, bookshelves along walls
+  const midX = room.x + Math.floor(room.w / 2);
+  const midY = room.y + Math.floor(room.h / 2);
+
+  // Central executive desk
+  tiles[midY]![midX] = { ...TILES.mahoganyDesk };
+  if (midX - 1 > room.x) tiles[midY]![midX - 1] = { ...TILES.mahoganyDesk };
+  if (midY + 1 < room.y + room.h - 1) tiles[midY + 1]![midX] = { ...TILES.leatherChair };
+
+  // Computer on desk
+  if (midX + 1 < room.x + room.w - 1) tiles[midY]![midX + 1] = { ...TILES.computer };
+
+  // Bookshelves along top wall
+  for (let x = room.x + 1; x < room.x + room.w - 1; x += 2) {
+    if (tiles[room.y + 1]![x]!.glyph === "·" || tiles[room.y + 1]![x]!.glyph === TILES.woodFloor.glyph) {
+      tiles[room.y + 1]![x] = { ...TILES.bookshelf };
+    }
+  }
+
+  // Globe in corner
+  if (rng.chance(0.5)) tiles[room.y + room.h - 2]![room.x + room.w - 2] = { ...TILES.globe };
+  // Plant
+  if (rng.chance(0.6)) tiles[room.y + room.h - 2]![room.x + 1] = { ...TILES.plant };
+
+  // Guest chairs facing desk
+  if (midY - 1 > room.y + 1) {
+    if (midX - 1 > room.x) tiles[midY - 1]![midX - 1] = { ...TILES.leatherChair };
+    if (midX + 1 < room.x + room.w - 1) tiles[midY - 1]![midX + 1] = { ...TILES.leatherChair };
   }
 }
 
-function placeServerRoom(tiles: Tile[][], room: Room, rng: Rng): void {
-  // Server racks in rows
+function placeCreativeOffice(tiles: Tile[][], room: Room, rng: Rng): void {
+  // Drafting tables, easels, art supplies scattered
+  for (let y = room.y + 2; y < room.y + room.h - 2; y += 3) {
+    for (let x = room.x + 2; x < room.x + room.w - 2; x += 4) {
+      tiles[y]![x] = { ...TILES.draftingTable };
+      if (y + 1 < room.y + room.h - 1) tiles[y + 1]![x] = { ...TILES.stool };
+    }
+  }
+  // Easels along wall
+  if (room.w > 6) {
+    tiles[room.y + 1]![room.x + 2] = { ...TILES.easel };
+    if (room.x + 4 < room.x + room.w - 1) tiles[room.y + 1]![room.x + 4] = { ...TILES.easel };
+  }
+  // Art supplies scattered
+  for (let i = 0; i < 3; i++) {
+    const sx = rng.int(room.x + 1, room.x + room.w - 2);
+    const sy = rng.int(room.y + 1, room.y + room.h - 2);
+    const t = tiles[sy]![sx]!;
+    if (t.glyph === "·" || t.glyph === TILES.woodFloor.glyph) {
+      tiles[sy]![sx] = { ...TILES.artSupplies };
+    }
+  }
+  // Plants
+  if (rng.chance(0.5)) tiles[room.y + room.h - 2]![room.x + 1] = { ...TILES.plant };
+}
+
+function placeSparseOffice(tiles: Tile[][], room: Room, rng: Rng): void {
+  // Mostly empty, some broken furniture, cobwebs
+  // One broken desk somewhere
+  const dx = rng.int(room.x + 2, room.x + room.w - 3);
+  const dy = rng.int(room.y + 2, room.y + room.h - 3);
+  tiles[dy]![dx] = { ...TILES.brokenDesk };
+  if (dy + 1 < room.y + room.h - 1) tiles[dy + 1]![dx] = { ...TILES.dustyChair };
+
+  // Crate in corner
+  if (rng.chance(0.6)) tiles[room.y + 1]![room.x + 1] = { ...TILES.crate };
+  if (rng.chance(0.4)) tiles[room.y + 1]![room.x + room.w - 2] = { ...TILES.crate };
+
+  // Cobwebs in corners
+  tiles[room.y + 1]![room.x + room.w - 2] = { ...TILES.cobweb };
+  if (rng.chance(0.5)) tiles[room.y + room.h - 2]![room.x + 1] = { ...TILES.cobweb };
+
+  // Scattered cobwebs
+  for (let i = 0; i < 2; i++) {
+    const cx = rng.int(room.x + 1, room.x + room.w - 2);
+    const cy = rng.int(room.y + 1, room.y + room.h - 2);
+    const t = tiles[cy]![cx]!;
+    if (t.glyph === "·" || t.glyph === TILES.concreteFloor.glyph) {
+      tiles[cy]![cx] = { ...TILES.cobweb };
+    }
+  }
+}
+
+// ─── Themed conference rooms ────────────────────────────────────────────────
+
+function placeThemedConference(tiles: Tile[][], room: Room, rng: Rng, theme: FurnishingTheme): void {
+  applyThemedFloor(tiles, room, theme);
+
+  const tableY = room.y + Math.floor(room.h / 2);
+
+  if (theme === "startup") {
+    // Round table style: shorter table, more whiteboards
+    const startX = room.x + Math.floor(room.w / 3);
+    const endX = room.x + Math.floor(room.w * 2 / 3);
+    for (let x = startX; x < endX; x++) {
+      tiles[tableY]![x] = { ...TILES.table };
+    }
+    // Beanbags instead of chairs
+    for (let x = startX; x < endX; x += 2) {
+      if (tableY - 1 >= room.y + 1) tiles[tableY - 1]![x] = { ...TILES.beanbag };
+      if (tableY + 1 < room.y + room.h - 1) tiles[tableY + 1]![x] = { ...TILES.beanbag };
+    }
+    // Multiple whiteboards
+    tiles[room.y + 1]![room.x + 2] = { ...TILES.whiteboard };
+    if (room.w > 8) tiles[room.y + 1]![room.x + room.w - 3] = { ...TILES.whiteboard };
+  } else if (theme === "corporate") {
+    // Long mahogany table, leather chairs
+    for (let x = room.x + 2; x < room.x + room.w - 2; x++) {
+      tiles[tableY]![x] = { ...TILES.mahoganyDesk };
+    }
+    for (let x = room.x + 2; x < room.x + room.w - 2; x += 2) {
+      if (tableY - 1 >= room.y + 1) tiles[tableY - 1]![x] = { ...TILES.leatherChair };
+      if (tableY + 1 < room.y + room.h - 1) tiles[tableY + 1]![x] = { ...TILES.leatherChair };
+    }
+    if (rng.chance(0.5)) tiles[room.y + 1]![room.x + Math.floor(room.w / 2)] = { ...TILES.whiteboard };
+  } else if (theme === "sparse") {
+    // Just a broken table and a dusty chair or two
+    const midX = room.x + Math.floor(room.w / 2);
+    tiles[tableY]![midX] = { ...TILES.brokenDesk };
+    if (tableY + 1 < room.y + room.h - 1) tiles[tableY + 1]![midX] = { ...TILES.dustyChair };
+    tiles[room.y + 1]![room.x + room.w - 2] = { ...TILES.cobweb };
+  } else {
+    // Standard / creative conference
+    for (let x = room.x + 2; x < room.x + room.w - 2; x++) {
+      tiles[tableY]![x] = { ...TILES.table };
+    }
+    const chairTile = theme === "creative" ? TILES.stool : TILES.chair;
+    for (let x = room.x + 2; x < room.x + room.w - 2; x += 2) {
+      if (tableY - 1 >= room.y + 1) tiles[tableY - 1]![x] = { ...chairTile };
+      if (tableY + 1 < room.y + room.h - 1) tiles[tableY + 1]![x] = { ...chairTile };
+    }
+    if (rng.chance(0.7)) {
+      tiles[room.y + 1]![room.x + Math.floor(room.w / 2)] = { ...TILES.whiteboard };
+    }
+  }
+}
+
+// ─── Themed break rooms ─────────────────────────────────────────────────────
+
+function placeThemedBreakRoom(tiles: Tile[][], room: Room, rng: Rng, theme: FurnishingTheme): void {
+  applyThemedFloor(tiles, room, theme);
+
+  if (theme === "startup") {
+    // Ping pong table, minibar, beanbags
+    tiles[room.y + 1]![room.x + 1] = { ...TILES.coffeeMachine };
+    tiles[room.y + 1]![room.x + room.w - 2] = { ...TILES.minibar };
+    const midY = room.y + Math.floor(room.h / 2);
+    const midX = room.x + Math.floor(room.w / 2);
+    tiles[midY]![midX] = { ...TILES.pingPong };
+    if (room.h > 6) {
+      tiles[room.y + room.h - 2]![room.x + 1] = { ...TILES.beanbag };
+      tiles[room.y + room.h - 2]![room.x + 2] = { ...TILES.beanbag };
+    }
+    if (rng.chance(0.5)) tiles[room.y + 1]![room.x + 3] = { ...TILES.plant };
+  } else if (theme === "corporate") {
+    // Upscale break room
+    tiles[room.y + 1]![room.x + 1] = { ...TILES.coffeeMachine };
+    tiles[room.y + 1]![room.x + room.w - 2] = { ...TILES.vendingMachine };
+    const midY = room.y + Math.floor(room.h / 2);
+    const midX = room.x + Math.floor(room.w / 2);
+    tiles[midY]![midX] = { ...TILES.mahoganyDesk }; // nice table
+    if (midX - 1 >= room.x + 1) tiles[midY]![midX - 1] = { ...TILES.leatherChair };
+    if (midX + 1 < room.x + room.w - 1) tiles[midY]![midX + 1] = { ...TILES.leatherChair };
+    if (rng.chance(0.5) && room.h > 6) {
+      tiles[room.y + room.h - 2]![room.x + 1] = { ...TILES.couch };
+    }
+    tiles[room.y + 1]![room.x + 3] = { ...TILES.plant };
+  } else if (theme === "sparse") {
+    // Nearly empty break room
+    tiles[room.y + 1]![room.x + 1] = { ...TILES.waterCooler };
+    if (rng.chance(0.3)) {
+      tiles[room.y + 1]![room.x + room.w - 2] = { ...TILES.crate };
+    }
+    tiles[room.y + room.h - 2]![room.x + room.w - 2] = { ...TILES.cobweb };
+  } else {
+    // Standard / creative break room
+    tiles[room.y + 1]![room.x + 1] = { ...TILES.waterCooler };
+    tiles[room.y + 1]![room.x + room.w - 2] = { ...TILES.vendingMachine };
+    if (room.w > 6) tiles[room.y + 1]![room.x + 3] = { ...TILES.coffeeMachine };
+    const midY = room.y + Math.floor(room.h / 2);
+    const midX = room.x + Math.floor(room.w / 2);
+    tiles[midY]![midX] = { ...TILES.table };
+    if (midX - 1 >= room.x + 1) tiles[midY]![midX - 1] = { ...TILES.chair };
+    if (midX + 1 < room.x + room.w - 1) tiles[midY]![midX + 1] = { ...TILES.chair };
+    if (rng.chance(0.5) && room.h > 6) {
+      tiles[room.y + room.h - 2]![room.x + 1] = { ...TILES.couch };
+    }
+  }
+}
+
+// ─── Themed lobbies ─────────────────────────────────────────────────────────
+
+function placeThemedLobby(tiles: Tile[][], room: Room, rng: Rng, theme: FurnishingTheme): void {
+  // All lobbies get carpet
+  for (let x = room.x + 1; x < room.x + room.w - 1; x++) {
+    for (let y = room.y + 1; y < room.y + room.h - 1; y++) {
+      if (tiles[y]![x]!.walkable) {
+        tiles[y]![x] = { ...TILES.carpet };
+      }
+    }
+  }
+
+  const midX = room.x + Math.floor(room.w / 2);
+
+  if (theme === "startup") {
+    // Casual lobby: beanbags instead of couches, ping pong
+    tiles[room.y + 2]![midX] = { ...TILES.reception };
+    if (midX + 1 < room.x + room.w - 1) tiles[room.y + 2]![midX + 1] = { ...TILES.reception };
+    if (room.h > 6) {
+      tiles[room.y + room.h - 2]![room.x + 1] = { ...TILES.beanbag };
+      tiles[room.y + room.h - 2]![room.x + 2] = { ...TILES.beanbag };
+      tiles[room.y + room.h - 2]![room.x + 3] = { ...TILES.beanbag };
+    }
+    tiles[room.y + 1]![room.x + 1] = { ...TILES.plant };
+    if (room.w > 6) tiles[room.y + 1]![room.x + room.w - 2] = { ...TILES.plant };
+  } else if (theme === "corporate") {
+    // Grand reception
+    tiles[room.y + 2]![midX] = { ...TILES.reception };
+    if (midX + 1 < room.x + room.w - 1) tiles[room.y + 2]![midX + 1] = { ...TILES.reception };
+    if (midX - 1 > room.x) tiles[room.y + 2]![midX - 1] = { ...TILES.reception };
+    // Bookshelves on side walls
+    for (let y = room.y + 2; y < room.y + room.h - 2; y += 2) {
+      tiles[y]![room.x + 1] = { ...TILES.bookshelf };
+    }
+    if (room.h > 6) {
+      tiles[room.y + room.h - 2]![room.x + 1] = { ...TILES.couch };
+      tiles[room.y + room.h - 2]![room.x + 2] = { ...TILES.couch };
+    }
+    tiles[room.y + 1]![room.x + 1] = { ...TILES.plant };
+    if (room.w > 6) tiles[room.y + 1]![room.x + room.w - 2] = { ...TILES.plant };
+    // Globe near entrance
+    if (rng.chance(0.6) && room.w > 8) {
+      tiles[room.y + room.h - 2]![room.x + room.w - 2] = { ...TILES.globe };
+    }
+  } else if (theme === "sparse") {
+    // Abandoned lobby
+    tiles[room.y + 2]![midX] = { ...TILES.brokenDesk }; // broken reception
+    tiles[room.y + 1]![room.x + 1] = { ...TILES.cobweb };
+    tiles[room.y + 1]![room.x + room.w - 2] = { ...TILES.cobweb };
+    if (rng.chance(0.4)) tiles[room.y + room.h - 2]![room.x + 1] = { ...TILES.crate };
+  } else {
+    // Standard / creative lobby
+    tiles[room.y + 2]![midX] = { ...TILES.reception };
+    if (midX + 1 < room.x + room.w - 1) tiles[room.y + 2]![midX + 1] = { ...TILES.reception };
+    if (room.h > 6) {
+      tiles[room.y + room.h - 2]![room.x + 1] = { ...TILES.couch };
+      tiles[room.y + room.h - 2]![room.x + 2] = { ...TILES.couch };
+    }
+    tiles[room.y + 1]![room.x + 1] = { ...TILES.plant };
+    if (room.w > 6) tiles[room.y + 1]![room.x + room.w - 2] = { ...TILES.plant };
+    if (theme === "creative") {
+      // Add easel in lobby
+      if (room.w > 8) tiles[room.y + room.h - 2]![room.x + room.w - 2] = { ...TILES.easel };
+    }
+  }
+  void rng;
+}
+
+// ─── Unchanged room types ───────────────────────────────────────────────────
+
+function placeServerRoom(tiles: Tile[][], room: Room, _rng: Rng): void {
   for (let y = room.y + 1; y < room.y + room.h - 1; y += 2) {
     for (let x = room.x + 2; x < room.x + room.w - 2; x += 3) {
       tiles[y]![x] = { ...TILES.serverRack };
     }
   }
-  void rng;
 }
 
-function placeBathroom(tiles: Tile[][], room: Room, rng: Rng): void {
-  // Simple: just leave it mostly empty with some tiles
+function placeBathroom(tiles: Tile[][], room: Room, _rng: Rng): void {
   for (let x = room.x + 1; x < room.x + room.w - 1; x++) {
     for (let y = room.y + 1; y < room.y + room.h - 1; y++) {
       tiles[y]![x] = { ...TILES.tile_floor };
     }
   }
-  void rng;
 }
 
-function placeLobby(tiles: Tile[][], room: Room, rng: Rng): void {
-  // Reception desk
-  const midX = room.x + Math.floor(room.w / 2);
-  tiles[room.y + 2]![midX] = { ...TILES.reception };
-  if (midX + 1 < room.x + room.w - 1) tiles[room.y + 2]![midX + 1] = { ...TILES.reception };
-  // Couches
-  if (room.h > 6) {
-    tiles[room.y + room.h - 2]![room.x + 1] = { ...TILES.couch };
-    tiles[room.y + room.h - 2]![room.x + 2] = { ...TILES.couch };
+// ─── Apply themed floor tiles ───────────────────────────────────────────────
+
+function applyThemedFloor(tiles: Tile[][], room: Room, theme: FurnishingTheme): void {
+  let floorTile: Tile | null = null;
+  switch (theme) {
+    case "corporate":
+      floorTile = TILES.woodFloor;
+      break;
+    case "sparse":
+      floorTile = TILES.concreteFloor;
+      break;
+    default:
+      return; // standard/startup/creative keep default floor
   }
-  // Plant
-  tiles[room.y + 1]![room.x + 1] = { ...TILES.plant };
-  if (room.w > 6) {
-    tiles[room.y + 1]![room.x + room.w - 2] = { ...TILES.plant };
-  }
-  // Carpet floor
-  for (let x = room.x + 1; x < room.x + room.w - 1; x++) {
-    for (let y = room.y + 1; y < room.y + room.h - 1; y++) {
+  for (let y = room.y + 1; y < room.y + room.h - 1; y++) {
+    for (let x = room.x + 1; x < room.x + room.w - 1; x++) {
       if (tiles[y]![x]!.glyph === "·") {
-        tiles[y]![x] = { ...TILES.carpet };
+        tiles[y]![x] = { ...floorTile };
       }
     }
   }
-  void rng;
 }
 
 // ─── Generate building floor ──────────────────────────────────────────────────
 
 export function generateBuildingFloor(seed: number): { tiles: Tile[][]; rooms: Room[] } {
   const rng = new Rng(seed);
+  const biome = deriveOfficeBiome(seed);
+  const bspParams = getBSPParams(biome.size);
 
   // Initialize with floor
   const tiles: Tile[][] = [];
@@ -238,9 +547,9 @@ export function generateBuildingFloor(seed: number): { tiles: Tile[][]; rooms: R
     }
   }
 
-  // BSP split interior
+  // BSP split interior — depth and min size vary by biome size
   const root: BSPNode = { x: 1, y: 1, w: CHUNK_SIZE - 2, h: CHUNK_SIZE - 2 };
-  splitBSP(rng, root, 4);
+  splitBSP(rng, root, bspParams.depth, bspParams.minSize);
 
   const leaves = collectLeaves(root);
   const rooms: Room[] = [];
@@ -253,7 +562,7 @@ export function generateBuildingFloor(seed: number): { tiles: Tile[][]; rooms: R
     const rh = leaf.h - 2;
     if (rw < 4 || rh < 4) return;
 
-    const roomType = assignRoomType(rng, i, leaves.length);
+    const roomType = assignRoomType(rng, i, leaves.length, biome.layout);
     const room: Room = { x: rx, y: ry, w: rw, h: rh, type: roomType };
     rooms.push(room);
 
@@ -307,24 +616,21 @@ export function generateBuildingFloor(seed: number): { tiles: Tile[][]; rooms: R
       tiles[dy]![dx] = { ...TILES.doorClosed };
     }
 
-    // Furnish the room
-    furnishRoom(tiles, room, rng);
+    // Furnish the room with theme
+    furnishRoom(tiles, room, rng, biome.theme);
   });
 
   // ── Carve central corridors connecting all entrances ──
-  // This guarantees players can always navigate from any entrance to any room.
-  // A cross-shaped hallway runs through the building center.
   const corridorMid = Math.floor(CHUNK_SIZE / 2);
-  const corridorWidth = 3; // 3-tile wide corridor for comfortable navigation
+  const corridorWidth = 3;
   const halfW = Math.floor(corridorWidth / 2);
 
-  // Horizontal corridor (connects left/right entrances)
+  // Horizontal corridor
   for (let x = 1; x < CHUNK_SIZE - 1; x++) {
     for (let dy = -halfW; dy <= halfW; dy++) {
       const cy = corridorMid + dy;
       if (cy > 0 && cy < CHUNK_SIZE - 1) {
         const existing = tiles[cy]![x]!;
-        // Replace walls with doors where corridor crosses room boundaries
         if (!existing.walkable && !existing.interactable) {
           if (existing.glyph === "│" || existing.glyph === "├" || existing.glyph === "┤") {
             tiles[cy]![x] = { ...TILES.doorOpen };
@@ -339,7 +645,7 @@ export function generateBuildingFloor(seed: number): { tiles: Tile[][]; rooms: R
     }
   }
 
-  // Vertical corridor (connects top/bottom entrances)
+  // Vertical corridor
   for (let y = 1; y < CHUNK_SIZE - 1; y++) {
     for (let dx = -halfW; dx <= halfW; dx++) {
       const cx = corridorMid + dx;
@@ -359,10 +665,9 @@ export function generateBuildingFloor(seed: number): { tiles: Tile[][]; rooms: R
     }
   }
 
-  // Place elevator and stairs at consistent position along the corridor
+  // Place elevator and stairs
   const elevX = corridorMid + 3;
   const elevY = corridorMid + 3;
-  // Clear area around elevator
   for (let y = elevY - 1; y <= elevY + 2; y++) {
     for (let x = elevX - 1; x <= elevX + 2; x++) {
       if (y > 0 && y < CHUNK_SIZE - 1 && x > 0 && x < CHUNK_SIZE - 1) {

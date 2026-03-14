@@ -21,6 +21,7 @@ const BRIGHT_BLUE = "\x1b[94m";
 const BRIGHT_GREEN = "\x1b[92m";
 const BRIGHT_WHITE = "\x1b[97m";
 const BRIGHT_RED = "\x1b[91m";
+const BRIGHT_MAGENTA = "\x1b[95m";
 
 // Background
 const BG_BLACK = "\x1b[40m";
@@ -82,6 +83,34 @@ export const TILES = {
   table: tile("═", `${DIM}${YELLOW}`, BG_FLOOR, false),
   plant: tile("♣", GREEN, BG_FLOOR, false),
   couch: tile("▬", MAGENTA, BG_FLOOR, false, true, "sit"),
+
+  // Startup theme furniture
+  beanbag: tile("◙", BRIGHT_GREEN, BG_FLOOR, true, true, "sit"),
+  standingDesk: tile("╥", BRIGHT_CYAN, BG_FLOOR, false),
+  pingPong: tile("◎", BRIGHT_YELLOW, BG_FLOOR, false, true, "play"),
+  minibar: tile("▫", BRIGHT_RED, BG_FLOOR, false, true, "vending"),
+
+  // Corporate theme furniture
+  bookshelf: tile("▓", `${DIM}${YELLOW}`, BG_FLOOR, false),
+  mahoganyDesk: tile("╤", `${BOLD}${RED}`, BG_FLOOR, false),
+  leatherChair: tile("h", `${DIM}${RED}`, BG_FLOOR, true, true, "sit"),
+  globe: tile("◎", BRIGHT_BLUE, BG_FLOOR, false),
+
+  // Creative theme furniture
+  draftingTable: tile("╤", BRIGHT_MAGENTA, BG_FLOOR, false),
+  easel: tile("▲", BRIGHT_YELLOW, BG_FLOOR, false),
+  artSupplies: tile("▪", BRIGHT_RED, BG_FLOOR, false),
+  stool: tile("h", `${DIM}${MAGENTA}`, BG_FLOOR, true, true, "sit"),
+
+  // Sparse/abandoned furniture
+  brokenDesk: tile("╤", `${DIM}${GRAY}`, BG_FLOOR, false),
+  cobweb: tile("~", `${DIM}${WHITE}`, BG_FLOOR, true),
+  crate: tile("□", `${DIM}${YELLOW}`, BG_FLOOR, false),
+  dustyChair: tile("h", `${DIM}${GRAY}`, BG_FLOOR, true, true, "sit"),
+
+  // Extra floors for themes
+  woodFloor: tile("·", `${DIM}${YELLOW}`, "\x1b[48;5;94m", true),
+  concreteFloor: tile("·", `${DIM}${WHITE}`, "\x1b[48;5;237m", true),
 
   // Interactive
   waterCooler: tile("O", BRIGHT_BLUE, BG_FLOOR, false, true, "water_cooler"),

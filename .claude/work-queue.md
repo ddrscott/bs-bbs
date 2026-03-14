@@ -4,7 +4,7 @@
 - [x] Worlds system: isolated world instances at /w/$slug, shareable invite links, each world has its own seed/players/chat — the Discord server equivalent ([detail](work-queue/worlds-system.md))
 - [x] Player identity system: anonymous start, Discord-style names (name#tag), optional auth.ljs.app registration for cross-device persistence ([detail](work-queue/player-identity.md))
 - [x] Inline player avatars: render as `@name` on the same tile row instead of floating name above, saving vertical space
-- [ ] Office biomes: multi-layered noise for varied office sizes, layouts, and furnishings so every office feels unique and explorable ([detail](work-queue/office-biomes.md))
+- [x] Office biomes: multi-layered noise for varied office sizes, layouts, and furnishings so every office feels unique and explorable ([detail](work-queue/office-biomes.md))
 - [ ] Mobile support: touch gestures (swipe/tap/pinch) over responsive ASCII, making BBS usable as a Discord replacement on phones ([detail](work-queue/mobile-support.md))
 - [x] ASCII art paintings in the world: fetch from CDN, place in buildings and outdoors, easy to add new art without redeploy ([detail](work-queue/ascii-art-paintings.md))
 - [x] Responsive terminal layout: compute cols/rows from readable font size, keep main viewport square ([detail](work-queue/responsive-layout.md))
