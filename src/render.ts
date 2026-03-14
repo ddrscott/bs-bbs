@@ -1,7 +1,7 @@
 import type { GameState, ChatMessage, PlayerState, LayoutConfig } from "./types.js";
 import { CHUNK_SIZE, DEFAULT_LAYOUT } from "./types.js";
 import { getBiome, getBuildingName } from "./world/chunk.js";
-import { getNearbyItems, NEARBY_EMOJI } from "./world/nearby.js";
+import { getNearbyItems } from "./world/nearby.js";
 
 // ─── ANSI helpers ─────────────────────────────────────────────────────────────
 
@@ -509,9 +509,9 @@ function renderInfoPanel(state: GameState, width: number, rows: number): string[
   if (nearby.length > 0) {
     lines.push(padLine(` ${c.dim}nearby:${c.reset}`, width));
     for (const item of nearby) {
-      const emoji = NEARBY_EMOJI[item.name] ?? item.glyph;
+      const glyph = item.glyph;
       const label = item.interactable ? `${c.brightCyan}${item.name}${c.reset}` : `${c.dim}${item.name}${c.reset}`;
-      const line = `  ${emoji} ${label}`;
+      const line = `  ${glyph} ${label}`;
       lines.push(padLine(line, width));
     }
   }
@@ -601,9 +601,9 @@ function renderInputLine(state: GameState, width: number, layout: LayoutConfig):
     const nearby = getNearbyItems(state);
     if (nearby.length > 0) {
       const items = nearby.map(item => {
-        const emoji = NEARBY_EMOJI[item.name] ?? item.glyph;
+        const glyph = item.glyph;
         const label = item.interactable ? `${c.brightCyan}${item.name}${c.reset}` : `${c.dim}${item.name}${c.reset}`;
-        return `${emoji} ${label}`;
+        return `${glyph} ${label}`;
       }).join(` ${c.dim}·${c.reset} `);
       inputLine = ` ${c.dim}near:${c.reset} ${items}`;
       const chatHint = `${c.dim}/ to chat${c.reset}`;
