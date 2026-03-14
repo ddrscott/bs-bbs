@@ -68,14 +68,14 @@ export function enter(ctx: SceneContext, data?: unknown): void {
   // Store layout
   currentLayout = ctx.layout;
 
-  // Generate initial chunks
-  updateChunks(gameState.chunks, worldSeed, player.worldX, player.worldY, player.z, currentLayout.viewportW, currentLayout.viewportH);
+  // Update camera first so we know what's visible
+  updateCamera(gameState);
+
+  // Generate initial chunks based on camera view
+  updateChunks(gameState.chunks, worldSeed, gameState.camera.x, gameState.camera.y, player.z, currentLayout.viewportW, currentLayout.viewportH);
 
   // Find walkable spawn
   ensureWalkableSpawn(gameState);
-
-  // Update camera
-  updateCamera(gameState);
 
   // Store formatted name for chat
   chatDisplayName = formatName(identity);
@@ -201,18 +201,18 @@ function handleMoveInput(ctx: SceneContext, key: string): void {
     lastMoveDirection = { dx, dy };
     const moved = movePlayer(gameState, dx, dy);
     if (moved) {
-      // Update chunks
+      // Update camera first so chunk loading covers the visible area
+      updateCamera(gameState);
+      // Load chunks for visible area
       updateChunks(
         gameState.chunks,
         gameState.worldSeed,
-        gameState.player.worldX,
-        gameState.player.worldY,
+        gameState.camera.x,
+        gameState.camera.y,
         gameState.player.z,
         currentLayout!.viewportW,
         currentLayout!.viewportH,
       );
-      // Update camera
-      updateCamera(gameState);
       // Track exploration
       trackExploration(gameState);
       // Network sync
@@ -393,7 +393,8 @@ function changeFloor(state: GameState, delta: number): void {
 
   state.player.z = newZ;
   state.chunks.clear();
-  updateChunks(state.chunks, state.worldSeed, state.player.worldX, state.player.worldY, state.player.z, currentLayout!.viewportW, currentLayout!.viewportH);
+  updateCamera(state);
+  updateChunks(state.chunks, state.worldSeed, state.camera.x, state.camera.y, state.player.z, currentLayout!.viewportW, currentLayout!.viewportH);
 
   const buildingName = getBuildingName(cx, cy);
   addSystemMessage(state, `${delta > 0 ? "↑" : "↓"} Floor ${newZ + 1} - ${buildingName}`);

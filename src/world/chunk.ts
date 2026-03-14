@@ -105,18 +105,15 @@ export function chunkKey(cx: number, cy: number, z: number): string {
 }
 
 export function getRequiredChunks(
-  worldX: number,
-  worldY: number,
+  camX: number,
+  camY: number,
   viewW: number,
   viewH: number,
 ): Array<{ cx: number; cy: number }> {
-  const halfW = Math.ceil(viewW / 2);
-  const halfH = Math.ceil(viewH / 2);
-
-  const minCx = Math.floor((worldX - halfW) / CHUNK_SIZE);
-  const maxCx = Math.floor((worldX + halfW) / CHUNK_SIZE);
-  const minCy = Math.floor((worldY - halfH) / CHUNK_SIZE);
-  const maxCy = Math.floor((worldY + halfH) / CHUNK_SIZE);
+  const minCx = Math.floor(camX / CHUNK_SIZE);
+  const maxCx = Math.floor((camX + viewW - 1) / CHUNK_SIZE);
+  const minCy = Math.floor(camY / CHUNK_SIZE);
+  const maxCy = Math.floor((camY + viewH - 1) / CHUNK_SIZE);
 
   const chunks: Array<{ cx: number; cy: number }> = [];
   for (let cy = minCy; cy <= maxCy; cy++) {
@@ -131,13 +128,13 @@ export function getRequiredChunks(
 export function updateChunks(
   currentChunks: Map<string, Chunk>,
   worldSeed: number,
-  worldX: number,
-  worldY: number,
+  camX: number,
+  camY: number,
   z: number,
   viewW: number,
   viewH: number,
 ): Map<string, Chunk> {
-  const required = getRequiredChunks(worldX, worldY, viewW, viewH);
+  const required = getRequiredChunks(camX, camY, viewW, viewH);
   const requiredKeys = new Set(required.map(c => chunkKey(c.cx, c.cy, z)));
 
   // Remove chunks no longer needed

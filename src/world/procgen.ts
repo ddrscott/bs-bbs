@@ -3,6 +3,7 @@ import { CHUNK_SIZE } from "../types.js";
 import { TILES } from "./tiles.js";
 import { Rng, hashCoords } from "./seed.js";
 import { placeArtInBuilding, getArtPool } from "./art.js";
+import { placeStamp, STAMPS } from "./stamps.js";
 
 // ─── BSP Tree ─────────────────────────────────────────────────────────────────
 
@@ -161,15 +162,19 @@ function placeThemedOffice(tiles: Tile[][], room: Room, rng: Rng, theme: Furnish
 }
 
 function placeStandardOffice(tiles: Tile[][], room: Room, rng: Rng): void {
-  // Original desk-row layout
-  for (let y = room.y + 2; y < room.y + room.h - 2; y += 3) {
-    for (let x = room.x + 2; x < room.x + room.w - 2; x += 4) {
-      tiles[y]![x] = { ...TILES.desk };
-      if (x + 1 < room.x + room.w - 1) {
-        tiles[y]![x + 1] = { ...TILES.computer };
+  // Try cubicle clusters for large rooms, workstations for medium
+  if (room.w >= 12 && room.h >= 8) {
+    // Place cubicle clusters in rows
+    for (let y = room.y + 2; y < room.y + room.h - 4; y += 4) {
+      for (let x = room.x + 2; x < room.x + room.w - 8; x += 8) {
+        placeStamp(tiles, x, y, STAMPS.cubicleCluster);
       }
-      if (y + 1 < room.y + room.h - 1) {
-        tiles[y + 1]![x] = { ...TILES.chair };
+    }
+  } else {
+    // Workstations for smaller rooms
+    for (let y = room.y + 2; y < room.y + room.h - 3; y += 3) {
+      for (let x = room.x + 2; x < room.x + room.w - 3; x += 3) {
+        placeStamp(tiles, x, y, STAMPS.workstation);
       }
     }
   }
@@ -178,20 +183,21 @@ function placeStandardOffice(tiles: Tile[][], room: Room, rng: Rng): void {
 }
 
 function placeStartupOffice(tiles: Tile[][], room: Room, rng: Rng): void {
-  // Standing desks along walls, beanbags in open space, whiteboard
+  // Standing desks along walls
   for (let x = room.x + 2; x < room.x + room.w - 2; x += 3) {
     tiles[room.y + 1]![x] = { ...TILES.standingDesk };
     if (x + 1 < room.x + room.w - 1) {
       tiles[room.y + 1]![x + 1] = { ...TILES.computer };
     }
   }
-  // Beanbags scattered in center
+  // Beanbag circle in center
   const midY = room.y + Math.floor(room.h / 2);
   const midX = room.x + Math.floor(room.w / 2);
-  tiles[midY]![midX] = { ...TILES.beanbag };
-  if (midX + 2 < room.x + room.w - 1) tiles[midY]![midX + 2] = { ...TILES.beanbag };
-  if (midY + 1 < room.y + room.h - 1 && midX - 1 > room.x) {
-    tiles[midY + 1]![midX - 1] = { ...TILES.beanbag };
+  if (room.w >= 8 && room.h >= 8) {
+    placeStamp(tiles, midX - 1, midY - 1, STAMPS.beanbagCircle);
+  } else {
+    tiles[midY]![midX] = { ...TILES.beanbag };
+    if (midX + 2 < room.x + room.w - 1) tiles[midY]![midX + 2] = { ...TILES.beanbag };
   }
   // Whiteboard on wall
   if (rng.chance(0.8)) {
@@ -203,22 +209,28 @@ function placeStartupOffice(tiles: Tile[][], room: Room, rng: Rng): void {
 }
 
 function placeCorporateOffice(tiles: Tile[][], room: Room, rng: Rng): void {
-  // Large mahogany desk centered, leather chair, bookshelves along walls
   const midX = room.x + Math.floor(room.w / 2);
   const midY = room.y + Math.floor(room.h / 2);
 
-  // Central executive desk
-  tiles[midY]![midX] = { ...TILES.mahoganyDesk };
-  if (midX - 1 > room.x) tiles[midY]![midX - 1] = { ...TILES.mahoganyDesk };
-  if (midY + 1 < room.y + room.h - 1) tiles[midY + 1]![midX] = { ...TILES.leatherChair };
+  // Executive desk stamp in center
+  if (room.w >= 8 && room.h >= 8) {
+    placeStamp(tiles, midX - 2, midY - 1, STAMPS.executiveDesk);
+  } else {
+    // Fallback for small rooms
+    tiles[midY]![midX] = { ...TILES.mahoganyDesk };
+    if (midX - 1 > room.x) tiles[midY]![midX - 1] = { ...TILES.mahoganyDesk };
+    if (midY + 1 < room.y + room.h - 1) tiles[midY + 1]![midX] = { ...TILES.leatherChair };
+    if (midX + 1 < room.x + room.w - 1) tiles[midY]![midX + 1] = { ...TILES.computer };
+  }
 
-  // Computer on desk
-  if (midX + 1 < room.x + room.w - 1) tiles[midY]![midX + 1] = { ...TILES.computer };
-
-  // Bookshelves along top wall
-  for (let x = room.x + 1; x < room.x + room.w - 1; x += 2) {
-    if (tiles[room.y + 1]![x]!.glyph === "·" || tiles[room.y + 1]![x]!.glyph === TILES.woodFloor.glyph) {
-      tiles[room.y + 1]![x] = { ...TILES.bookshelf };
+  // Bookshelf wall along top
+  if (room.w >= 8) {
+    placeStamp(tiles, room.x + 1, room.y + 1, STAMPS.bookshelfWall);
+  } else {
+    for (let x = room.x + 1; x < room.x + room.w - 1; x += 2) {
+      if (tiles[room.y + 1]![x]!.glyph === "·" || tiles[room.y + 1]![x]!.glyph === TILES.woodFloor.glyph) {
+        tiles[room.y + 1]![x] = { ...TILES.bookshelf };
+      }
     }
   }
 
@@ -293,50 +305,55 @@ function placeThemedConference(tiles: Tile[][], room: Room, rng: Rng, theme: Fur
   applyThemedFloor(tiles, room, theme);
 
   const tableY = room.y + Math.floor(room.h / 2);
+  const midX = room.x + Math.floor(room.w / 2);
 
   if (theme === "startup") {
-    // Round table style: shorter table, more whiteboards
+    // Round table style with beanbags
     const startX = room.x + Math.floor(room.w / 3);
     const endX = room.x + Math.floor(room.w * 2 / 3);
     for (let x = startX; x < endX; x++) {
       tiles[tableY]![x] = { ...TILES.table };
     }
-    // Beanbags instead of chairs
     for (let x = startX; x < endX; x += 2) {
       if (tableY - 1 >= room.y + 1) tiles[tableY - 1]![x] = { ...TILES.beanbag };
       if (tableY + 1 < room.y + room.h - 1) tiles[tableY + 1]![x] = { ...TILES.beanbag };
     }
-    // Multiple whiteboards
     tiles[room.y + 1]![room.x + 2] = { ...TILES.whiteboard };
     if (room.w > 8) tiles[room.y + 1]![room.x + room.w - 3] = { ...TILES.whiteboard };
   } else if (theme === "corporate") {
-    // Long mahogany table, leather chairs
-    for (let x = room.x + 2; x < room.x + room.w - 2; x++) {
-      tiles[tableY]![x] = { ...TILES.mahoganyDesk };
+    // Corporate conference table stamp
+    if (room.w >= 10 && room.h >= 7) {
+      placeStamp(tiles, midX - 3, tableY - 1, STAMPS.corporateConference);
+    } else {
+      for (let x = room.x + 2; x < room.x + room.w - 2; x++) {
+        tiles[tableY]![x] = { ...TILES.mahoganyDesk };
+      }
+      for (let x = room.x + 2; x < room.x + room.w - 2; x += 2) {
+        if (tableY - 1 >= room.y + 1) tiles[tableY - 1]![x] = { ...TILES.leatherChair };
+        if (tableY + 1 < room.y + room.h - 1) tiles[tableY + 1]![x] = { ...TILES.leatherChair };
+      }
     }
-    for (let x = room.x + 2; x < room.x + room.w - 2; x += 2) {
-      if (tableY - 1 >= room.y + 1) tiles[tableY - 1]![x] = { ...TILES.leatherChair };
-      if (tableY + 1 < room.y + room.h - 1) tiles[tableY + 1]![x] = { ...TILES.leatherChair };
-    }
-    if (rng.chance(0.5)) tiles[room.y + 1]![room.x + Math.floor(room.w / 2)] = { ...TILES.whiteboard };
+    if (rng.chance(0.5)) tiles[room.y + 1]![midX] = { ...TILES.whiteboard };
   } else if (theme === "sparse") {
-    // Just a broken table and a dusty chair or two
-    const midX = room.x + Math.floor(room.w / 2);
     tiles[tableY]![midX] = { ...TILES.brokenDesk };
     if (tableY + 1 < room.y + room.h - 1) tiles[tableY + 1]![midX] = { ...TILES.dustyChair };
     tiles[room.y + 1]![room.x + room.w - 2] = { ...TILES.cobweb };
   } else {
-    // Standard / creative conference
-    for (let x = room.x + 2; x < room.x + room.w - 2; x++) {
-      tiles[tableY]![x] = { ...TILES.table };
-    }
-    const chairTile = theme === "creative" ? TILES.stool : TILES.chair;
-    for (let x = room.x + 2; x < room.x + room.w - 2; x += 2) {
-      if (tableY - 1 >= room.y + 1) tiles[tableY - 1]![x] = { ...chairTile };
-      if (tableY + 1 < room.y + room.h - 1) tiles[tableY + 1]![x] = { ...chairTile };
+    // Standard / creative — use conference table stamp
+    if (room.w >= 10 && room.h >= 7) {
+      placeStamp(tiles, midX - 3, tableY - 1, STAMPS.conferenceTable);
+    } else {
+      for (let x = room.x + 2; x < room.x + room.w - 2; x++) {
+        tiles[tableY]![x] = { ...TILES.table };
+      }
+      const chairTile = theme === "creative" ? TILES.stool : TILES.chair;
+      for (let x = room.x + 2; x < room.x + room.w - 2; x += 2) {
+        if (tableY - 1 >= room.y + 1) tiles[tableY - 1]![x] = { ...chairTile };
+        if (tableY + 1 < room.y + room.h - 1) tiles[tableY + 1]![x] = { ...chairTile };
+      }
     }
     if (rng.chance(0.7)) {
-      tiles[room.y + 1]![room.x + Math.floor(room.w / 2)] = { ...TILES.whiteboard };
+      tiles[room.y + 1]![midX] = { ...TILES.whiteboard };
     }
   }
 }
@@ -347,42 +364,36 @@ function placeThemedBreakRoom(tiles: Tile[][], room: Room, rng: Rng, theme: Furn
   applyThemedFloor(tiles, room, theme);
 
   if (theme === "startup") {
-    // Ping pong table, minibar, beanbags
+    // Ping pong + minibar + beanbags
     tiles[room.y + 1]![room.x + 1] = { ...TILES.coffeeMachine };
     tiles[room.y + 1]![room.x + room.w - 2] = { ...TILES.minibar };
     const midY = room.y + Math.floor(room.h / 2);
     const midX = room.x + Math.floor(room.w / 2);
-    tiles[midY]![midX] = { ...TILES.pingPong };
+    if (room.w >= 8 && room.h >= 6) {
+      placeStamp(tiles, midX - 2, midY, STAMPS.pingPongTable);
+    } else {
+      tiles[midY]![midX] = { ...TILES.pingPong };
+    }
     if (room.h > 6) {
-      tiles[room.y + room.h - 2]![room.x + 1] = { ...TILES.beanbag };
-      tiles[room.y + room.h - 2]![room.x + 2] = { ...TILES.beanbag };
+      placeStamp(tiles, room.x + 1, room.y + room.h - 4, STAMPS.beanbagCircle);
     }
     if (rng.chance(0.5)) tiles[room.y + 1]![room.x + 3] = { ...TILES.plant };
   } else if (theme === "corporate") {
-    // Upscale break room
-    tiles[room.y + 1]![room.x + 1] = { ...TILES.coffeeMachine };
-    tiles[room.y + 1]![room.x + room.w - 2] = { ...TILES.vendingMachine };
-    const midY = room.y + Math.floor(room.h / 2);
-    const midX = room.x + Math.floor(room.w / 2);
-    tiles[midY]![midX] = { ...TILES.mahoganyDesk }; // nice table
-    if (midX - 1 >= room.x + 1) tiles[midY]![midX - 1] = { ...TILES.leatherChair };
-    if (midX + 1 < room.x + room.w - 1) tiles[midY]![midX + 1] = { ...TILES.leatherChair };
-    if (rng.chance(0.5) && room.h > 6) {
-      tiles[room.y + room.h - 2]![room.x + 1] = { ...TILES.couch };
+    // Kitchen corner + couch group
+    placeStamp(tiles, room.x + 1, room.y + 1, STAMPS.kitchenCorner);
+    if (rng.chance(0.5) && room.h > 7 && room.w >= 8) {
+      placeStamp(tiles, room.x + Math.floor(room.w / 2) - 2, room.y + room.h - 4, STAMPS.couchGroup);
     }
-    tiles[room.y + 1]![room.x + 3] = { ...TILES.plant };
+    tiles[room.y + 1]![room.x + room.w - 2] = { ...TILES.plant };
   } else if (theme === "sparse") {
-    // Nearly empty break room
     tiles[room.y + 1]![room.x + 1] = { ...TILES.waterCooler };
     if (rng.chance(0.3)) {
       tiles[room.y + 1]![room.x + room.w - 2] = { ...TILES.crate };
     }
     tiles[room.y + room.h - 2]![room.x + room.w - 2] = { ...TILES.cobweb };
   } else {
-    // Standard / creative break room
-    tiles[room.y + 1]![room.x + 1] = { ...TILES.waterCooler };
-    tiles[room.y + 1]![room.x + room.w - 2] = { ...TILES.vendingMachine };
-    if (room.w > 6) tiles[room.y + 1]![room.x + 3] = { ...TILES.coffeeMachine };
+    // Standard / creative break room — kitchen corner + table
+    placeStamp(tiles, room.x + 1, room.y + 1, STAMPS.kitchenCorner);
     const midY = room.y + Math.floor(room.h / 2);
     const midX = room.x + Math.floor(room.w / 2);
     tiles[midY]![midX] = { ...TILES.table };
@@ -409,53 +420,66 @@ function placeThemedLobby(tiles: Tile[][], room: Room, rng: Rng, theme: Furnishi
   const midX = room.x + Math.floor(room.w / 2);
 
   if (theme === "startup") {
-    // Casual lobby: beanbags instead of couches, ping pong
-    tiles[room.y + 2]![midX] = { ...TILES.reception };
-    if (midX + 1 < room.x + room.w - 1) tiles[room.y + 2]![midX + 1] = { ...TILES.reception };
-    if (room.h > 6) {
+    // Reception desk + beanbag circle
+    if (room.w >= 10) {
+      placeStamp(tiles, midX - 3, room.y + 2, STAMPS.receptionDesk);
+    } else {
+      tiles[room.y + 2]![midX] = { ...TILES.reception };
+      if (midX + 1 < room.x + room.w - 1) tiles[room.y + 2]![midX + 1] = { ...TILES.reception };
+    }
+    if (room.h > 7 && room.w >= 7) {
+      placeStamp(tiles, room.x + 1, room.y + room.h - 4, STAMPS.beanbagCircle);
+    } else if (room.h > 6) {
       tiles[room.y + room.h - 2]![room.x + 1] = { ...TILES.beanbag };
       tiles[room.y + room.h - 2]![room.x + 2] = { ...TILES.beanbag };
-      tiles[room.y + room.h - 2]![room.x + 3] = { ...TILES.beanbag };
     }
     tiles[room.y + 1]![room.x + 1] = { ...TILES.plant };
     if (room.w > 6) tiles[room.y + 1]![room.x + room.w - 2] = { ...TILES.plant };
   } else if (theme === "corporate") {
-    // Grand reception
-    tiles[room.y + 2]![midX] = { ...TILES.reception };
-    if (midX + 1 < room.x + room.w - 1) tiles[room.y + 2]![midX + 1] = { ...TILES.reception };
-    if (midX - 1 > room.x) tiles[room.y + 2]![midX - 1] = { ...TILES.reception };
+    // Grand reception desk
+    if (room.w >= 10) {
+      placeStamp(tiles, midX - 3, room.y + 2, STAMPS.receptionDesk);
+    } else {
+      tiles[room.y + 2]![midX] = { ...TILES.reception };
+      if (midX + 1 < room.x + room.w - 1) tiles[room.y + 2]![midX + 1] = { ...TILES.reception };
+    }
     // Bookshelves on side walls
     for (let y = room.y + 2; y < room.y + room.h - 2; y += 2) {
       tiles[y]![room.x + 1] = { ...TILES.bookshelf };
     }
-    if (room.h > 6) {
+    if (room.h > 7 && room.w >= 8) {
+      placeStamp(tiles, room.x + 2, room.y + room.h - 4, STAMPS.couchGroup);
+    } else if (room.h > 6) {
       tiles[room.y + room.h - 2]![room.x + 1] = { ...TILES.couch };
       tiles[room.y + room.h - 2]![room.x + 2] = { ...TILES.couch };
     }
     tiles[room.y + 1]![room.x + 1] = { ...TILES.plant };
     if (room.w > 6) tiles[room.y + 1]![room.x + room.w - 2] = { ...TILES.plant };
-    // Globe near entrance
     if (rng.chance(0.6) && room.w > 8) {
       tiles[room.y + room.h - 2]![room.x + room.w - 2] = { ...TILES.globe };
     }
   } else if (theme === "sparse") {
-    // Abandoned lobby
-    tiles[room.y + 2]![midX] = { ...TILES.brokenDesk }; // broken reception
+    tiles[room.y + 2]![midX] = { ...TILES.brokenDesk };
     tiles[room.y + 1]![room.x + 1] = { ...TILES.cobweb };
     tiles[room.y + 1]![room.x + room.w - 2] = { ...TILES.cobweb };
     if (rng.chance(0.4)) tiles[room.y + room.h - 2]![room.x + 1] = { ...TILES.crate };
   } else {
-    // Standard / creative lobby
-    tiles[room.y + 2]![midX] = { ...TILES.reception };
-    if (midX + 1 < room.x + room.w - 1) tiles[room.y + 2]![midX + 1] = { ...TILES.reception };
-    if (room.h > 6) {
+    // Standard / creative lobby — reception desk + couch group
+    if (room.w >= 10) {
+      placeStamp(tiles, midX - 3, room.y + 2, STAMPS.receptionDesk);
+    } else {
+      tiles[room.y + 2]![midX] = { ...TILES.reception };
+      if (midX + 1 < room.x + room.w - 1) tiles[room.y + 2]![midX + 1] = { ...TILES.reception };
+    }
+    if (room.h > 7 && room.w >= 8) {
+      placeStamp(tiles, room.x + 2, room.y + room.h - 4, STAMPS.couchGroup);
+    } else if (room.h > 6) {
       tiles[room.y + room.h - 2]![room.x + 1] = { ...TILES.couch };
       tiles[room.y + room.h - 2]![room.x + 2] = { ...TILES.couch };
     }
     tiles[room.y + 1]![room.x + 1] = { ...TILES.plant };
     if (room.w > 6) tiles[room.y + 1]![room.x + room.w - 2] = { ...TILES.plant };
     if (theme === "creative") {
-      // Add easel in lobby
       if (room.w > 8) tiles[room.y + room.h - 2]![room.x + room.w - 2] = { ...TILES.easel };
     }
   }
@@ -465,9 +489,18 @@ function placeThemedLobby(tiles: Tile[][], room: Room, rng: Rng, theme: Furnishi
 // ─── Unchanged room types ───────────────────────────────────────────────────
 
 function placeServerRoom(tiles: Tile[][], room: Room, _rng: Rng): void {
-  for (let y = room.y + 1; y < room.y + room.h - 1; y += 2) {
-    for (let x = room.x + 2; x < room.x + room.w - 2; x += 3) {
-      tiles[y]![x] = { ...TILES.serverRack };
+  // Try server rack bank stamps, fall back to individual racks
+  if (room.w >= 8 && room.h >= 6) {
+    for (let y = room.y + 1; y < room.y + room.h - 3; y += 3) {
+      for (let x = room.x + 2; x < room.x + room.w - 5; x += 5) {
+        placeStamp(tiles, x, y, STAMPS.serverRackBank);
+      }
+    }
+  } else {
+    for (let y = room.y + 1; y < room.y + room.h - 1; y += 2) {
+      for (let x = room.x + 2; x < room.x + room.w - 2; x += 3) {
+        tiles[y]![x] = { ...TILES.serverRack };
+      }
     }
   }
 }

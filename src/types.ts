@@ -7,6 +7,7 @@ export interface Tile {
   walkable: boolean;
   interactable: boolean;
   interactType?: string;
+  name?: string;
 }
 
 // ─── Chunk ────────────────────────────────────────────────────────────────────

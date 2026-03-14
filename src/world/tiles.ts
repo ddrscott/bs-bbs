@@ -2,7 +2,6 @@ import type { Tile } from "../types.js";
 
 // ─── ANSI color codes ─────────────────────────────────────────────────────────
 
-const R = "\x1b[0m";   // reset (used implicitly)
 const DIM = "\x1b[2m";
 const BOLD = "\x1b[1m";
 
@@ -42,8 +41,12 @@ function tile(
   walkable: boolean,
   interactable: boolean = false,
   interactType?: string,
+  name?: string,
 ): Tile {
-  return { glyph, fg, bg, walkable, interactable, interactType };
+  const t: Tile = { glyph, fg, bg, walkable, interactable };
+  if (interactType) t.interactType = interactType;
+  if (name) t.name = name;
+  return t;
 }
 
 // ─── Tile palette ─────────────────────────────────────────────────────────────
@@ -52,7 +55,7 @@ export const TILES = {
   // Void / empty
   void: tile(" ", "", BG_BLACK, false),
 
-  // Walls
+  // Walls (no name — background)
   wallV: tile("│", `${DIM}${WHITE}`, BG_DARK, false),
   wallH: tile("─", `${DIM}${WHITE}`, BG_DARK, false),
   wallTL: tile("┌", `${DIM}${WHITE}`, BG_DARK, false),
@@ -65,82 +68,82 @@ export const TILES = {
   wallRtee: tile("┤", `${DIM}${WHITE}`, BG_DARK, false),
   wallCross: tile("┼", `${DIM}${WHITE}`, BG_DARK, false),
 
-  // Floors
+  // Floors (no name — background)
   floor: tile("·", GRAY, BG_FLOOR, true),
   carpet: tile("░", `${DIM}${RED}`, BG_CARPET, true),
   tile_floor: tile("·", `${DIM}${CYAN}`, BG_FLOOR, true),
 
   // Doors
-  doorClosed: tile("+", BRIGHT_YELLOW, BG_DARK, true, true, "door"),
-  doorOpen: tile("▒", BRIGHT_YELLOW, BG_FLOOR, true),
+  doorClosed: tile("+", BRIGHT_YELLOW, BG_DARK, true, true, "door", "Door"),
+  doorOpen: tile("▒", BRIGHT_YELLOW, BG_FLOOR, true, false, undefined, "Doorway"),
 
   // Furniture
-  desk: tile("╤", YELLOW, BG_FLOOR, false),
-  chair: tile("h", `${DIM}${CYAN}`, BG_FLOOR, true, true, "sit"),
-  computer: tile("■", BRIGHT_CYAN, BG_FLOOR, false, true, "computer"),
-  filing: tile("▐", `${DIM}${WHITE}`, BG_FLOOR, false),
-  whiteboard: tile("▒", BRIGHT_WHITE, BG_FLOOR, false, true, "whiteboard"),
-  table: tile("═", `${DIM}${YELLOW}`, BG_FLOOR, false),
-  plant: tile("♣", GREEN, BG_FLOOR, false),
-  couch: tile("▬", MAGENTA, BG_FLOOR, false, true, "sit"),
+  desk: tile("╤", YELLOW, BG_FLOOR, false, false, undefined, "Desk"),
+  chair: tile("h", `${DIM}${CYAN}`, BG_FLOOR, true, true, "sit", "Chair"),
+  computer: tile("■", BRIGHT_CYAN, BG_FLOOR, false, true, "computer", "Computer"),
+  filing: tile("▐", `${DIM}${WHITE}`, BG_FLOOR, false, false, undefined, "Filing Cabinet"),
+  whiteboard: tile("▯", BRIGHT_WHITE, BG_FLOOR, false, true, "whiteboard", "Whiteboard"),
+  table: tile("▬", `${DIM}${YELLOW}`, BG_FLOOR, false, false, undefined, "Table"),
+  plant: tile("✦", GREEN, BG_FLOOR, false, false, undefined, "Plant"),
+  couch: tile("▬", MAGENTA, BG_FLOOR, false, true, "sit", "Couch"),
 
   // Startup theme furniture
-  beanbag: tile("◙", BRIGHT_GREEN, BG_FLOOR, true, true, "sit"),
-  standingDesk: tile("╥", BRIGHT_CYAN, BG_FLOOR, false),
-  pingPong: tile("◎", BRIGHT_YELLOW, BG_FLOOR, false, true, "play"),
-  minibar: tile("▫", BRIGHT_RED, BG_FLOOR, false, true, "vending"),
+  beanbag: tile("◙", BRIGHT_GREEN, BG_FLOOR, true, true, "sit", "Beanbag"),
+  standingDesk: tile("╥", BRIGHT_CYAN, BG_FLOOR, false, false, undefined, "Standing Desk"),
+  pingPong: tile("⊕", BRIGHT_YELLOW, BG_FLOOR, false, true, "play", "Ping Pong Table"),
+  minibar: tile("▫", BRIGHT_RED, BG_FLOOR, false, true, "vending", "Minibar"),
 
   // Corporate theme furniture
-  bookshelf: tile("▓", `${DIM}${YELLOW}`, BG_FLOOR, false),
-  mahoganyDesk: tile("╤", `${BOLD}${RED}`, BG_FLOOR, false),
-  leatherChair: tile("h", `${DIM}${RED}`, BG_FLOOR, true, true, "sit"),
-  globe: tile("◎", BRIGHT_BLUE, BG_FLOOR, false),
+  bookshelf: tile("▓", `${DIM}${YELLOW}`, BG_FLOOR, false, false, undefined, "Bookshelf"),
+  mahoganyDesk: tile("╦", `${BOLD}${RED}`, BG_FLOOR, false, false, undefined, "Mahogany Desk"),
+  leatherChair: tile("Ω", `${DIM}${RED}`, BG_FLOOR, true, true, "sit", "Leather Chair"),
+  globe: tile("⊗", BRIGHT_BLUE, BG_FLOOR, false, false, undefined, "Globe"),
 
   // Creative theme furniture
-  draftingTable: tile("╤", BRIGHT_MAGENTA, BG_FLOOR, false),
-  easel: tile("▲", BRIGHT_YELLOW, BG_FLOOR, false),
-  artSupplies: tile("▪", BRIGHT_RED, BG_FLOOR, false),
-  stool: tile("h", `${DIM}${MAGENTA}`, BG_FLOOR, true, true, "sit"),
+  draftingTable: tile("╫", BRIGHT_MAGENTA, BG_FLOOR, false, false, undefined, "Drafting Table"),
+  easel: tile("▲", BRIGHT_YELLOW, BG_FLOOR, false, false, undefined, "Easel"),
+  artSupplies: tile("▪", BRIGHT_RED, BG_FLOOR, false, false, undefined, "Art Supplies"),
+  stool: tile("π", `${DIM}${MAGENTA}`, BG_FLOOR, true, true, "sit", "Stool"),
 
   // Sparse/abandoned furniture
-  brokenDesk: tile("╤", `${DIM}${GRAY}`, BG_FLOOR, false),
-  cobweb: tile("~", `${DIM}${WHITE}`, BG_FLOOR, true),
-  crate: tile("□", `${DIM}${YELLOW}`, BG_FLOOR, false),
-  dustyChair: tile("h", `${DIM}${GRAY}`, BG_FLOOR, true, true, "sit"),
+  brokenDesk: tile("╧", `${DIM}${GRAY}`, BG_FLOOR, false, false, undefined, "Broken Desk"),
+  cobweb: tile("~", `${DIM}${WHITE}`, BG_FLOOR, true, false, undefined, "Cobweb"),
+  crate: tile("□", `${DIM}${YELLOW}`, BG_FLOOR, false, false, undefined, "Crate"),
+  dustyChair: tile("ρ", `${DIM}${GRAY}`, BG_FLOOR, true, true, "sit", "Dusty Chair"),
 
-  // Extra floors for themes
+  // Extra floors for themes (no name — background)
   woodFloor: tile("·", `${DIM}${YELLOW}`, "\x1b[48;5;94m", true),
   concreteFloor: tile("·", `${DIM}${WHITE}`, "\x1b[48;5;237m", true),
 
   // Interactive
-  waterCooler: tile("O", BRIGHT_BLUE, BG_FLOOR, false, true, "water_cooler"),
-  vendingMachine: tile("▌", MAGENTA, BG_FLOOR, false, true, "vending"),
-  elevator: tile("▓", BRIGHT_YELLOW, BG_FLOOR, true, true, "elevator"),
-  stairsUp: tile("<", WHITE, BG_FLOOR, true, true, "stairs_up"),
-  stairsDown: tile(">", WHITE, BG_FLOOR, true, true, "stairs_down"),
-  serverRack: tile("█", BRIGHT_GREEN, BG_DARKER, false),
-  coffeeMachine: tile("☕", `${BOLD}${YELLOW}`, BG_FLOOR, false, true, "coffee"),
-  reception: tile("▄", CYAN, BG_FLOOR, false),
+  waterCooler: tile("O", BRIGHT_BLUE, BG_FLOOR, false, true, "water_cooler", "Water Cooler"),
+  vendingMachine: tile("▌", MAGENTA, BG_FLOOR, false, true, "vending", "Vending Machine"),
+  elevator: tile("⊞", BRIGHT_YELLOW, BG_FLOOR, true, true, "elevator", "Elevator"),
+  stairsUp: tile("<", WHITE, BG_FLOOR, true, true, "stairs_up", "Stairs Up"),
+  stairsDown: tile(">", WHITE, BG_FLOOR, true, true, "stairs_down", "Stairs Down"),
+  serverRack: tile("█", BRIGHT_GREEN, BG_DARKER, false, false, undefined, "Server Rack"),
+  coffeeMachine: tile("♨", `${BOLD}${YELLOW}`, BG_FLOOR, false, true, "coffee", "Coffee Machine"),
+  reception: tile("▄", CYAN, BG_FLOOR, false, false, undefined, "Reception Desk"),
 
-  // Streets
+  // Streets (no name for road/sidewalk — background)
   road: tile(" ", "", BG_STREET, true),
   sidewalk: tile("·", `${DIM}${GRAY}`, BG_SIDEWALK, true),
-  crosswalk: tile("═", `${DIM}${WHITE}`, BG_STREET, true),
-  lampPost: tile("┬", BRIGHT_YELLOW, BG_SIDEWALK, false),
-  mailbox: tile("▪", BLUE, BG_SIDEWALK, false),
-  trashCan: tile("○", `${DIM}${WHITE}`, BG_SIDEWALK, false),
-  bench: tile("═", `${DIM}${YELLOW}`, BG_SIDEWALK, true, true, "sit"),
-  newspaper: tile("□", `${DIM}${WHITE}`, BG_SIDEWALK, false, true, "read"),
+  crosswalk: tile("═", `${DIM}${WHITE}`, BG_STREET, true, false, undefined, "Crosswalk"),
+  lampPost: tile("┬", BRIGHT_YELLOW, BG_SIDEWALK, false, false, undefined, "Lamp Post"),
+  mailbox: tile("▪", BLUE, BG_SIDEWALK, false, false, undefined, "Mailbox"),
+  trashCan: tile("○", `${DIM}${WHITE}`, BG_SIDEWALK, false, false, undefined, "Trash Can"),
+  bench: tile("═", `${DIM}${YELLOW}`, BG_SIDEWALK, true, true, "sit", "Bench"),
+  newspaper: tile("□", `${DIM}${WHITE}`, BG_SIDEWALK, false, true, "read", "Newspaper"),
 
   // Park
   grass: tile("·", GREEN, BG_GRASS, true),
-  tree: tile("♣", BRIGHT_GREEN, BG_GRASS, false),
-  fountain: tile("◎", BRIGHT_BLUE, BG_GRASS, false),
-  parkBench: tile("═", `${DIM}${YELLOW}`, BG_GRASS, true, true, "sit"),
+  tree: tile("♣", BRIGHT_GREEN, BG_GRASS, false, false, undefined, "Tree"),
+  fountain: tile("◎", BRIGHT_BLUE, BG_GRASS, false, false, undefined, "Fountain"),
+  parkBench: tile("═", `${DIM}${YELLOW}`, BG_GRASS, true, true, "sit", "Park Bench"),
 
   // Building exterior
   buildingWall: tile("█", `${DIM}${GRAY}`, BG_DARKER, false),
-  buildingDoor: tile("▓", YELLOW, BG_DARKER, true, true, "enter_building"),
+  buildingDoor: tile("▣", YELLOW, BG_DARKER, true, true, "enter_building", "Building Entrance"),
   window: tile("▪", BRIGHT_CYAN, BG_DARKER, false),
 } as const;
 
