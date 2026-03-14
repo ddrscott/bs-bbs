@@ -370,7 +370,7 @@ export function renderFrame(state: GameState, layout: LayoutConfig = DEFAULT_LAY
 // ─── Split layout (desktop) ────────────────────────────────────────────────
 
 function renderSplitFrame(state: GameState, layout: LayoutConfig): string {
-  const { sidebarW, mainW, viewportW: VIEWPORT_W, viewportH: VIEWPORT_H, chatLines: CHAT_LINES, infoPanelRows, rows: ROWS } = layout;
+  const { sidebarW, mainW, viewportW: VIEWPORT_W, viewportH: VIEWPORT_H, rows: ROWS } = layout;
   const lines: string[] = [];
   const B = c.cyan; // border color
   const R = c.reset;
@@ -385,29 +385,28 @@ function renderSplitFrame(state: GameState, layout: LayoutConfig): string {
   // ── Build right panel status bar ──
   const statusContent = renderStatusBar(state, mainW);
 
-  // ── Build left sidebar content arrays ──
-  const infoLines = renderInfoPanel(state, sidebarW, infoPanelRows);
-  const chatDisplayLines = renderChatLines(state.chatLog, sidebarW, CHAT_LINES);
+  // ── Build left sidebar content ──
+  // Info panel shrinks to fit content, chat grows to fill remaining space
+  const innerRows = ROWS - 2;
+  const infoLines = renderInfoPanel(state, sidebarW, innerRows); // render without limit
+  const actualInfoRows = infoLines.length;
+
+  // Chat gets all remaining rows: inner - info - 2 dividers - 1 input
+  const dynamicChatLines = Math.max(2, innerRows - actualInfoRows - 3);
+  const chatDisplayLines = renderChatLines(state.chatLog, sidebarW, dynamicChatLines);
   const inputContent = renderInputLine(state, sidebarW, layout);
 
-  // ── Assemble rows ──
-  // Row layout:
-  //   0: top border
-  //   1: status bar (right) / info panel start (left)
-  //   2: right divider / info panel continues
-  //   3..3+viewportH-1: viewport rows / info + chat + input rows
-  //   last: bottom border
-
+  // ── Assemble sidebar rows ──
   const sidebarContent: string[] = [];
 
-  // Info panel rows
-  for (let i = 0; i < infoPanelRows; i++) {
-    sidebarContent.push(infoLines[i] ?? " ".repeat(sidebarW));
+  // Info panel (exact content height)
+  for (const line of infoLines) {
+    sidebarContent.push(line);
   }
   // Divider between info and chat
   sidebarContent.push("═".repeat(sidebarW));
   // Chat rows
-  for (let i = 0; i < CHAT_LINES; i++) {
+  for (let i = 0; i < dynamicChatLines; i++) {
     const line = chatDisplayLines[i];
     if (line !== undefined) {
       const pad = sidebarW - stripAnsi(line).length;
@@ -420,9 +419,6 @@ function renderSplitFrame(state: GameState, layout: LayoutConfig): string {
   sidebarContent.push("═".repeat(sidebarW));
   // Input line
   sidebarContent.push(inputContent);
-
-  // Total inner rows = ROWS - 2 (top + bottom border)
-  const innerRows = ROWS - 2;
 
   // Pad sidebar content to fill inner rows
   while (sidebarContent.length < innerRows) {
@@ -453,7 +449,7 @@ function renderSplitFrame(state: GameState, layout: LayoutConfig): string {
     const leftContent = sidebarContent[i]!;
     const rightContent = rightRows[i]!;
 
-    const leftDiv = i === infoPanelRows || i === infoPanelRows + 1 + CHAT_LINES;
+    const leftDiv = i === actualInfoRows || i === actualInfoRows + 1 + dynamicChatLines;
     const rightDiv = i === 1; // status/viewport divider
 
     // Pick border characters: left edge, center divider, right edge
@@ -536,10 +532,7 @@ function renderInfoPanel(state: GameState, width: number, rows: number): string[
     }
   }
 
-  // Pad/truncate to exact row count
-  while (lines.length < rows) {
-    lines.push(" ".repeat(width));
-  }
+  // Cap at max rows but don't pad — let caller use actual height
   return lines.slice(0, rows);
 }
 
@@ -714,24 +707,29 @@ function renderChatLines(chatLog: ChatMessage[], width: number, maxLines: number
   for (const msg of chatLog) {
     const time = new Date(msg.timestamp).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: false });
 
-    // Line 1: header (time + name/type)
-    let header: string;
+    // Line 1: header — name on left, time on right
+    let leftLabel: string;
     let textColor = "";
     switch (msg.type) {
       case "proximity":
-        header = ` ${c.dim}${time}${c.reset} ${c.bold}${msg.playerName}${c.reset}`;
+        leftLabel = ` ${c.bold}${msg.playerName}${c.reset}`;
         break;
       case "zone":
-        header = ` ${c.dim}${time}${c.reset} ${c.cyan}[zone]${c.reset} ${c.bold}${msg.playerName}${c.reset}`;
+        leftLabel = ` ${c.cyan}[zone]${c.reset} ${c.bold}${msg.playerName}${c.reset}`;
         break;
       case "system":
-        header = ` ${c.dim}${time}${c.reset} ${c.yellow}★ system${c.reset}`;
+        leftLabel = ` ${c.yellow}★${c.reset} ${c.dim}system${c.reset}`;
         break;
       case "whisper":
-        header = ` ${c.dim}${time}${c.reset} ${c.magenta}→ ${msg.playerName} whispers${c.reset}`;
+        leftLabel = ` ${c.magenta}→ ${msg.playerName}${c.reset}`;
         textColor = c.magenta;
         break;
     }
+    const rightTime = `${c.dim}${time}${c.reset} `;
+    const labelLen = stripAnsi(leftLabel).length;
+    const timeLen = stripAnsi(rightTime).length;
+    const headerPad = width - labelLen - timeLen;
+    const header = leftLabel + " ".repeat(Math.max(1, headerPad)) + rightTime;
     allLines.push(header);
 
     // Line 2+: wrapped message text with indent + subtle background
