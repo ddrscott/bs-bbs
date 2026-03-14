@@ -80,10 +80,8 @@ export function enter(ctx: SceneContext, data?: unknown): void {
   // Store formatted name for chat
   chatDisplayName = formatName(identity);
 
-  // Welcome messages with orientation
-  addSystemMessage(gameState, `Welcome to BS-BBS, ${chatDisplayName}!`);
-  addSystemMessage(gameState, "You're in the plaza. Office buildings are in every direction.");
-  addSystemMessage(gameState, "WASD to move | Tab to chat | E to interact | M for minimap");
+  // One warm welcome — no instruction manual
+  addSystemMessage(gameState, `Hey ${identity.name}, welcome in. Walk around and say hi to people.`);
 
   // Store context
   currentCtx = ctx;
@@ -183,11 +181,9 @@ function handleMoveInput(ctx: SceneContext, key: string): void {
     case "e": case "E":
       handleInteract();
       return;
-    // Escape: back to title (bare escape only, not arrow key sequences)
+    // Escape: toggle help (bare escape only, not arrow key sequences)
     case "\x1b":
-      // Arrow keys send \x1b[A etc. - xterm.js delivers the full sequence,
-      // so bare \x1b means the user actually pressed Escape.
-      ctx.navigate("title");
+      ctx.navigate("help");
       return;
     // < / > for stairs
     case "<":

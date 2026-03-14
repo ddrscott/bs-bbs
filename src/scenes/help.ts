@@ -4,38 +4,31 @@ import { c, hideCursor } from "../render.js";
 let keyHandler: ((key: string) => void) | null = null;
 
 const HELP_TEXT = [
-  `${c.bold}${c.brightCyan}═══ BS-BBS HELP ═══${c.reset}`,
+  `${c.bold}${c.brightCyan}Getting Around${c.reset}`,
   "",
-  `${c.bold}MOVEMENT${c.reset}`,
-  `  ${c.yellow}W/↑${c.reset}  Move up          ${c.yellow}A/←${c.reset}  Move left`,
-  `  ${c.yellow}S/↓${c.reset}  Move down        ${c.yellow}D/→${c.reset}  Move right`,
+  `  ${c.yellow}W A S D${c.reset}  or  ${c.yellow}arrow keys${c.reset}  to walk`,
+  `  ${c.yellow}E${c.reset}  to interact with things nearby`,
+  `  ${c.yellow}< >${c.reset}  stairs up/down inside buildings`,
   "",
-  `${c.bold}ACTIONS${c.reset}`,
-  `  ${c.yellow}E${c.reset}     Interact with adjacent objects`,
-  `  ${c.yellow}Tab${c.reset}   Toggle move/chat mode`,
-  `  ${c.yellow}/${c.reset}     Quick chat (type message, Enter to send)`,
-  `  ${c.yellow}M${c.reset}     Toggle minimap`,
-  `  ${c.yellow}Esc${c.reset}   Exit chat mode / cancel`,
+  `${c.bold}${c.brightCyan}Talking to People${c.reset}`,
   "",
-  `${c.bold}CHAT${c.reset}`,
-  `  Proximity chat: Messages appear as bubbles above nearby players.`,
-  `  Walk up to someone to join their conversation!`,
-  `  ${c.dim}/zone <msg>${c.reset}  - Send message to entire zone`,
-  `  ${c.dim}/w <name> <msg>${c.reset}  - Whisper to a player`,
+  `  ${c.yellow}/${c.reset}  or  ${c.yellow}Tab${c.reset}  to start typing a message`,
+  `  ${c.yellow}Enter${c.reset}  to send`,
+  `  ${c.yellow}Esc${c.reset}  to cancel`,
   "",
-  `${c.bold}INTERACTABLE OBJECTS${c.reset}`,
-  `  ${c.brightCyan}■${c.reset} Computer   - Play minigames`,
-  `  ${c.blue}O${c.reset} Water Cooler - Social hub & trivia`,
-  `  ${c.magenta}▌${c.reset} Vending Machine - Coffee Rush minigame`,
-  `  ${c.yellow}▓${c.reset} Elevator   - Change floors`,
-  `  ${c.white}<${c.reset} Stairs Up  - Go up one floor`,
-  `  ${c.white}>${c.reset} Stairs Down - Go down one floor`,
+  `  Walk up to someone to see what they're saying.`,
+  `  Your words appear as a bubble above your head.`,
   "",
-  `${c.bold}LEVELING${c.reset}`,
-  `  Earn XP by exploring, chatting, and playing minigames.`,
-  `  Level up to unlock custom glyphs, colors, and titles!`,
+  `${c.bold}${c.brightCyan}The World${c.reset}`,
   "",
-  `${c.dim}Press any key to return...${c.reset}`,
+  `  ${c.brightCyan}■${c.reset} Computers — try interacting with one`,
+  `  ${c.blue}O${c.reset} Water coolers — good place to chat`,
+  `  ${c.yellow}▒${c.reset} Doors — walk through them`,
+  `  ${c.yellow}▓${c.reset} Elevators — explore different floors`,
+  "",
+  `  ${c.yellow}M${c.reset}  toggles the minimap`,
+  "",
+  `${c.dim}press any key to go back${c.reset}`,
 ];
 
 export function enter(ctx: SceneContext): void {
@@ -48,8 +41,7 @@ export function enter(ctx: SceneContext): void {
   for (let i = 0; i < topPad; i++) lines.push(bLine("", COLS));
 
   for (const line of HELP_TEXT) {
-    const pad = 4;
-    lines.push(bLine(`${" ".repeat(pad)}${line}`, COLS));
+    lines.push(bLine(`    ${line}`, COLS));
   }
 
   while (lines.length < ROWS - 1) lines.push(bLine("", COLS));
@@ -58,7 +50,8 @@ export function enter(ctx: SceneContext): void {
   ctx.writeFrame(hideCursor + "\x1b[H" + lines.join("\n"));
 
   keyHandler = () => {
-    ctx.navigate("title");
+    // Go back to the world, not the title
+    ctx.navigate("world");
   };
   ctx.stdin.on("data", keyHandler);
 }

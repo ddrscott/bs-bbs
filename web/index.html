@@ -150,31 +150,29 @@
   <div class="subtitle">BULLETIN  BOARD  SERVICES</div>
   <div class="tagline">The office never closes.</div>
 
-  <a class="connect" href="/play/">[ CONNECT TO LOBBY ]</a>
+  <a class="connect" href="/play/">[ HANG OUT IN THE LOBBY ]</a>
 
-  <div class="divider">— or create / join a world —</div>
+  <div class="divider">— or start your own space —</div>
 
   <!-- Auth status (shown after auth check) -->
   <div class="auth-status hidden" id="authStatus"></div>
 
   <!-- World form (disabled until authenticated) -->
   <form class="world-form" id="worldForm">
-    <input type="text" id="worldSlug" placeholder="world-name" pattern="[a-z0-9][a-z0-9-]{1,30}[a-z0-9]" required disabled />
+    <input type="text" id="worldSlug" placeholder="my-space" pattern="[a-z0-9][a-z0-9-]{1,30}[a-z0-9]" required disabled />
     <button type="submit" disabled>[ GO ]</button>
   </form>
-  <div class="world-hint">3-32 chars, lowercase letters, numbers, and hyphens</div>
+  <div class="world-hint">pick a name, share the link, people show up</div>
 
   <!-- Auth gate message (shown when not logged in) -->
   <div class="auth-gate" id="authGate">
-    <a href="#" id="loginLink">Sign in</a> to create or join a world.
+    <a href="#" id="loginLink">Sign in</a> to create your own space.
   </div>
 
   <div class="info">
-    An ASCII multiplayer social world. Explore infinite procedural office buildings.
-    <br>Chat with people at the <span>water cooler</span>. Play minigames at your <span>desk</span>.
-    <br>Level up from <span>Intern</span> to <span>CEO</span>.
-    <br><br>Create a <span>world</span> and share the link — like a Discord server invite.
-    <br>Each world gets its own unique city, players, and chat.
+    A place to hang out with your people. Walk around, bump into each other,
+    <br>chat at the <span>water cooler</span>. Every space gets its own city to explore.
+    <br><br>Think Discord, but you can <span>see</span> everyone.
   </div>
 
   <script>

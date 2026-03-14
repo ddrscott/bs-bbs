@@ -396,12 +396,13 @@ export function renderFrame(state: GameState, layout: LayoutConfig = DEFAULT_LAY
   // ── Input divider ──
   lines.push(`${c.cyan}╠${"═".repeat(COLS - 2)}╣${c.reset}`);
 
-  // ── Input line ──
+  // ── Input line — subtle, not an instruction manual ──
   let inputLine: string;
   if (state.inputMode === "chat") {
     inputLine = ` ${c.dim}say:${c.reset} ${c.bold}${state.chatInput}${c.reset}█`;
   } else {
-    inputLine = ` ${c.dim}[wasd]${c.reset} move  ${c.dim}[e]${c.reset} interact  ${c.dim}[/]${c.reset} chat  ${c.dim}[tab]${c.reset} chat mode  ${c.dim}[m]${c.reset} minimap`;
+    // Minimal hint — just enough to orient, not overwhelm
+    inputLine = ` ${c.dim}press ${c.reset}/${c.dim} to say something${c.reset}`;
   }
   const inputPad = COLS - 2 - stripAnsi(inputLine).length;
   lines.push(`${c.cyan}║${c.reset}${inputLine}${" ".repeat(Math.max(0, inputPad))}${c.cyan}║${c.reset}`);

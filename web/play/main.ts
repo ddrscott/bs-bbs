@@ -178,12 +178,21 @@ function getWorldSlug(): string {
   return "lobby";
 }
 
-/** Expose world slug so title scene can pass it through to world scene. */
-(window as unknown as Record<string, string>).__bsBbsWorldSlug = getWorldSlug();
+// ─── Start — skip title, go straight to name or world ─────────────────────────
 
-// ─── Start ────────────────────────────────────────────────────────────────────
+import { loadIdentity } from "../../src/identity.js";
 
-navigate("title");
+const worldSlug = getWorldSlug();
+
+const existingIdentity = loadIdentity();
+if (existingIdentity) {
+  // Returning user — straight into the world
+  navigate("world", { identity: existingIdentity, worldSlug });
+} else {
+  // First time — pick a name
+  navigate("name", { worldSlug });
+}
+
 term.focus();
 
 // Re-focus on click
