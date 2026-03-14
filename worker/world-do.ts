@@ -68,7 +68,9 @@ export class WorldDO implements DurableObject {
         };
         this.players.set(playerId, connectedPlayer);
 
-        // Tag the WebSocket with playerId for close handling
+        // Tag the WebSocket with playerId so we can identify it after hibernation
+        (ws as any).serializeAttachment(playerId);
+
         this.state.setWebSocketAutoResponse(
           new WebSocketRequestResponsePair("ping", JSON.stringify({ type: "pong" }))
         );
@@ -177,6 +179,19 @@ export class WorldDO implements DurableObject {
   }
 
   private getPlayerId(ws: WebSocket): string | null {
+    // Try attachment first (survives hibernation)
+    try {
+      const attached = (ws as any).deserializeAttachment();
+      if (attached && typeof attached === "string" && this.players.has(attached)) {
+        // Update the ws reference in case it changed after hibernation
+        const cp = this.players.get(attached)!;
+        cp.ws = ws;
+        return attached;
+      }
+    } catch {
+      // No attachment, fall through
+    }
+    // Fallback: reference comparison
     for (const [id, cp] of this.players) {
       if (cp.ws === ws) return id;
     }
