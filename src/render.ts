@@ -706,47 +706,42 @@ function xpForLevel(level: number): number {
  */
 function renderChatLines(chatLog: ChatMessage[], width: number, maxLines: number): string[] {
   // Build all display lines from messages (newest last)
+  // Format: line 1 = time + name, line 2+ = indented message text
   const allLines: string[] = [];
+  const indent = "  "; // 2-space indent for message body
+  const textWidth = width - indent.length;
 
   for (const msg of chatLog) {
     const time = new Date(msg.timestamp).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: false });
 
-    let prefix: string;
+    // Line 1: header (time + name/type)
+    let header: string;
     let textColor = "";
     switch (msg.type) {
       case "proximity":
-        prefix = ` ${c.dim}[${time}]${c.reset} ${c.bold}${msg.playerName}${c.reset}: `;
+        header = ` ${c.dim}${time}${c.reset} ${c.bold}${msg.playerName}${c.reset}`;
         break;
       case "zone":
-        prefix = ` ${c.dim}[${time}]${c.reset} ${c.cyan}[zone]${c.reset} ${c.bold}${msg.playerName}${c.reset}: `;
+        header = ` ${c.dim}${time}${c.reset} ${c.cyan}[zone]${c.reset} ${c.bold}${msg.playerName}${c.reset}`;
         break;
       case "system":
-        prefix = ` ${c.dim}[${time}]${c.reset} ${c.yellow}★${c.reset} `;
+        header = ` ${c.dim}${time}${c.reset} ${c.yellow}★ system${c.reset}`;
         break;
       case "whisper":
-        prefix = ` ${c.dim}[${time}]${c.reset} ${c.magenta}→ ${msg.playerName} whispers${c.reset}: `;
+        header = ` ${c.dim}${time}${c.reset} ${c.magenta}→ ${msg.playerName} whispers${c.reset}`;
         textColor = c.magenta;
         break;
     }
+    allLines.push(header);
 
-    const prefixLen = stripAnsi(prefix).length;
-    const textWidth = width - prefixLen;
-
-    if (textWidth <= 5) {
-      // Too narrow to wrap meaningfully — just truncate
-      const line = prefix + textColor + msg.text;
-      allLines.push(stripAnsi(line).length > width ? truncateAnsi(line, width) : line);
-      continue;
-    }
-
-    // Wrap the message text
-    const wrappedText = wrapPlainText(msg.text, textWidth);
-    // First line: prefix + first chunk
-    allLines.push(prefix + textColor + wrappedText[0]!);
-    // Continuation lines: indent to align with text start
-    const indent = " ".repeat(prefixLen);
-    for (let i = 1; i < wrappedText.length; i++) {
-      allLines.push(indent + textColor + wrappedText[i]!);
+    // Line 2+: wrapped message text with indent
+    if (textWidth <= 3) {
+      allLines.push(indent + msg.text.slice(0, Math.max(1, width - 2)));
+    } else {
+      const wrappedText = wrapPlainText(msg.text, textWidth);
+      for (const line of wrappedText) {
+        allLines.push(indent + textColor + line);
+      }
     }
   }
 
