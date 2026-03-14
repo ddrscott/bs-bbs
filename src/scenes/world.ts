@@ -22,6 +22,11 @@ let chatDisplayName = ""; // "name#XXXX" for chat log
 const TICK_MS = 50; // 20 FPS
 const PROXIMITY_RADIUS = 30;
 
+/** Whether the world scene is currently in text input mode (chat) */
+export function isTextInput(): boolean {
+  return gameState?.inputMode === "chat";
+}
+
 export function enter(ctx: SceneContext, data?: unknown): void {
   const sceneData = data as { identity?: PlayerIdentity; worldSlug?: string } | undefined;
   const worldSlug = sceneData?.worldSlug ?? "lobby";

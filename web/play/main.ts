@@ -194,9 +194,23 @@ function stopMoveLoop(): void {
   }
 }
 
+/** Check if text input is active (chat mode, name entry, or overlay focused) */
+function isTextInputActive(): boolean {
+  const active = document.activeElement;
+  if (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement) return true;
+  if (chatOverlay && chatOverlay.style.display !== "none") return true;
+  // Check if the game scene is in chat input mode
+  if (worldScene.isTextInput()) return true;
+  // Don't intercept on name scene either
+  if (currentSceneName === "name") return true;
+  return false;
+}
+
 document.addEventListener("keydown", (e) => {
   const key = e.key.toLowerCase();
   if (!MOVE_KEYS.has(key)) return;
+  // Don't intercept movement keys when typing text
+  if (isTextInputActive()) return;
   if (heldKeys.has(key)) return; // already tracked
 
   heldKeys.add(key);
