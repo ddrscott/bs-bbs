@@ -9,7 +9,7 @@
 *The office never closes.*
 
 ### 1.3 Vision
-BS-BBS is a multiplayer ASCII social world inspired by 1990s bulletin board systems. Players explore an infinite procedurally generated city of office buildings rendered in a 200x120 character terminal via xterm.js. The core experience is spatial social interaction — you walk up to people to talk, explore procedural offices, play minigames at your desk, and level up from Intern to CEO. It is a replacement for Discord-style chat rooms, where presence is physical and conversation is emergent.
+BS-BBS is a multiplayer ASCII social world inspired by 1990s bulletin board systems. Players explore an infinite procedurally generated city of office buildings rendered in a responsive character terminal via xterm.js (sized dynamically for readability). The core experience is spatial social interaction — you walk up to people to talk, explore procedural offices, play minigames at your desk, and level up from Intern to CEO. It is a replacement for Discord-style chat rooms, where presence is physical and conversation is emergent.
 
 ### 1.4 Target Audience
 - Developers and tech workers who appreciate ASCII aesthetics and BBS nostalgia
@@ -28,7 +28,7 @@ Proximity chat in a shared physical space creates social dynamics that channel-b
 | Component | Technology | Rationale |
 |-----------|-----------|-----------|
 | Language | TypeScript (strict, ES modules) | Type safety, shared code between client and server |
-| Terminal | xterm.js 6 + WebGL addon | Browser-based terminal rendering at 200x120 |
+| Terminal | xterm.js 6 + WebGL addon | Browser-based terminal rendering at dynamically computed resolution |
 | Rendering | Raw ANSI escape codes | Same pipeline works in Node.js and xterm.js; zero rendering dependencies |
 | Build | Vite 7 | Fast HMR, native ESM, handles xterm.js CSS |
 | Server | Node.js + `ws` WebSocket library | Simple, stateful WebSocket relay |
@@ -37,31 +37,89 @@ Proximity chat in a shared physical space creates social dynamics that channel-b
 
 ### 2.2 Resolution & Layout
 
-The terminal is fixed at **200 columns x 120 rows**. Font size is dynamically computed to fill the browser viewport.
+The terminal dimensions are **computed dynamically** based on the browser viewport and a readable font size. Instead of fixing a resolution and shrinking the font to fit (which made text unreadable on smaller screens), the system starts from a **14px baseline font** and calculates how many columns and rows fit.
+
+#### The Readability Problem
+
+ASCII art in a browser terminal presents a fundamental tension: **more tiles = more world visible, but smaller text = harder to read**. A 200x120 grid at 14px font needs a 1680x2016px viewport — far beyond most screens. Shrinking the font to fit a typical 1440px-wide display pushes it below 8px, where chat text, status bars, and tile glyphs become illegible.
+
+The solution is to invert the equation: readability is the constraint, resolution is the output.
+
+#### Responsive Sizing Algorithm
 
 ```
-Row 0:      ╔══════════════════════════════════════════╗   Top border
-Row 1:      ║ ♦ BS-BBS  Floor 1    Lv.1 ████░░ ♥♥♥♥♥ ║   Status bar
-Row 2:      ╠══════════════════════════════════════════╣   Divider
-Rows 3-102: ║          GAME VIEWPORT (198x100)         ║   World rendering
-Row 103:    ╠══════════════════════════════════════════╣   Divider
-Rows 104-117:║         CHAT HISTORY (14 lines)         ║   Message log
-Row 118:    ╠══════════════════════════════════════════╣   Divider
-Row 119:    ║ > [wasd] move  [e] interact  [/] chat    ║   Input / controls
-Row 120:    ╚══════════════════════════════════════════╝   Bottom border
+1. Start with BASE_FONT_SIZE = 14px (clamped to 12-20px range)
+2. Character cell dimensions:
+   - charWidth  = fontSize × 0.6  (monospace char aspect ratio)
+   - charHeight = fontSize × 1.2  (line-height factor)
+3. cols = floor(windowWidth / charWidth)    // clamp to min 80
+4. rows = floor(windowHeight / charHeight)  // clamp to min 24
+5. Derive all layout regions from cols/rows (see below)
 ```
+
+On a typical 1440×900 display at 14px, this yields roughly **170 cols × 53 rows** — readable text with a generously wide viewport. On a 2560×1440 display, it expands to ~300×85. On a phone in landscape, it might bottom out at 80×24.
+
+#### Layout Derivation
+
+All layout constants are computed from the dynamic `cols` and `rows` via `computeLayout()`:
+
+```
+Row 0:        ╔══════════════════════════════════╗   Top border
+Row 1:        ║ ♦ BS-BBS  Floor 1  Lv.1 ████░░  ║   Status bar
+Row 2:        ╠══════════════════════════════════╣   Divider
+Rows 3-N:     ║     GAME VIEWPORT (cols-2 × H)  ║   World rendering
+Row N+1:      ╠══════════════════════════════════╣   Chat divider
+Rows N+2-M:   ║     CHAT HISTORY (dynamic lines) ║   Message log
+Row M+1:      ╠══════════════════════════════════╣   Input divider
+Row M+2:      ║ [wasd] move  [e] interact  ...   ║   Input / controls
+Row M+3:      ╚══════════════════════════════════╝   Bottom border
+```
+
+| Property | Formula | Example (170×53) |
+|----------|---------|------------------|
+| `viewportW` | `cols - 2` (borders) | 168 |
+| `viewportH` | `rows - overhead - chatLines` | ~39 |
+| `chatLines` | 15% of content rows, clamped 4-20 | 6 |
+| `overhead` | 7 fixed rows (borders, status, dividers, input) | 7 |
+
+The viewport width always fills the terminal. The viewport height and chat area split the remaining vertical space proportionally, so the layout adapts gracefully from 24-row minimums to large displays.
+
+#### Keeping the View "Square"
+
+Monospace characters are taller than wide (~0.6:1 aspect ratio). A 100×100 character grid renders as a tall rectangle, not a square. To get a *visually* square viewport, you'd need roughly 2× as many columns as rows. The responsive system doesn't force exact squareness, but the natural outcome of filling a widescreen display with 0.6-ratio characters produces a viewport that's wider than tall — close to visually square on 16:9 screens.
+
+#### Resize Behavior
+
+On window resize (debounced 150ms):
+1. Recompute `cols`/`rows` from new window dimensions at the same font size
+2. Call `term.resize(cols, rows)` to update xterm.js
+3. Recompute `LayoutConfig` from new dimensions
+4. Update `SceneContext` with new layout
+5. Re-enter current scene to redraw at new size
 
 **Status bar** displays: game title, current location (floor + building name), player level, XP progress bar, HP hearts, clock, online player count.
 
-**Game viewport** (198x100 tiles) renders the world with a camera centered on the player. Layers are composited bottom-to-top: ground tiles → furniture → entities → players → speech bubbles → minimap overlay.
+**Game viewport** (`viewportW × viewportH` tiles) renders the world with a camera centered on the player. Layers are composited bottom-to-top: ground tiles → furniture → entities → players → speech bubbles → minimap overlay.
 
-**Chat history** shows the last 14 messages with timestamps, formatted by type (proximity, zone, system, whisper).
+**Chat history** shows the most recent messages (dynamic line count based on terminal height), formatted by type (proximity, zone, system, whisper).
 
 **Input line** shows current mode (move controls or chat input with cursor).
 
+### 2.3 The ASCII Readability Challenge
+
+Building a social world in a terminal emulator creates unique design constraints that don't exist in pixel-based games:
+
+**Every element competes for the same fixed-width grid.** A chat message, a wall tile, a player name, and a speech bubble all occupy the same character cells. There's no z-layering with transparency — bubbles overwrite the world beneath them. This means UI density must be carefully managed: too much on screen and everything becomes noise.
+
+**Font size is a hard floor, not a preference.** In a pixel game, you can render a 4px detail that's visible because it has color contrast. In a terminal, a 4px font makes *all* text illegible — chat, status bars, and game content alike. The minimum readable monospace font is ~12px, which constrains maximum resolution far more than pixel art would.
+
+**Character aspect ratio distorts spatial reasoning.** Players intuitively expect "up 10, right 10" to be a diagonal. But because characters are ~60% as wide as they are tall, moving 10 tiles right covers less screen distance than moving 10 tiles down. The world feels stretched vertically. This is inherent to the medium and accepted as part of the ASCII aesthetic.
+
+**Chat readability is non-negotiable.** The core product is a social world — if players can't read chat messages, the product fails regardless of how beautiful the world looks. This is why font size is the fixed input and resolution is the derived output, not the other way around.
+
 ### 2.3 Rendering Pipeline
 
-1. Create a `Cell[][]` frame buffer (198x100)
+1. Create a `Cell[][]` frame buffer (`viewportW × viewportH`)
 2. Render ground/furniture from loaded chunks into buffer
 3. Render remote players, then local player
 4. Render speech bubbles above players
@@ -81,7 +139,7 @@ The world is divided into **64x64 tile chunks**. Each chunk is identified by `(c
 
 - Chunks are generated **client-side** from a deterministic seed using a mulberry32-based RNG
 - The server **never transmits tile data** — all clients generate identical worlds from the shared seed (`12345`)
-- ~12 chunks are loaded at any time (the set that covers the 198x100 viewport)
+- Chunks are loaded dynamically to cover the current viewport (varies by screen size)
 - Chunks are loaded/unloaded dynamically as the player moves
 - Generation is instant (<1ms per chunk) — no loading screens
 
@@ -431,7 +489,7 @@ Minigames are triggered by interacting (`E` key) with certain objects. When a mi
 1. World tick loop is paused
 2. World key handler is removed
 3. Player status set to `in_minigame`
-4. Minigame takes over the full viewport (198x100 area within the 200x120 frame)
+4. Minigame takes over the full viewport (dynamic size based on current layout)
 5. Minigame manages its own tick loop and input handler
 6. On completion, returns a result with score/XP
 7. World tick loop and key handler are restored
@@ -670,7 +728,7 @@ npm run build            # TypeScript compile + web build
 
 ### 13.1 Current State (v0.1.0 — MVP)
 
-- [x] 200x120 xterm.js rendering at 20 FPS
+- [x] Responsive xterm.js rendering at 20 FPS (dynamic cols/rows from readable 14px font)
 - [x] Infinite procedural city with BSP buildings, streets, parks, plaza
 - [x] Multi-floor buildings with elevators and stairs
 - [x] Player movement with collision detection
@@ -733,7 +791,7 @@ npm run build            # TypeScript compile + web build
 ### 13.6 v1.0.0 — Launch
 
 - [ ] LLM-powered AI personas (Claude API for dynamic conversation)
-- [ ] Mobile-responsive layout (smaller viewport tiers for phones)
+- [ ] Mobile-optimized input (touch controls, virtual d-pad for phones)
 - [ ] Sound effects (Web Audio API)
 - [ ] Music (ambient office sounds)
 - [ ] Public launch
@@ -756,3 +814,6 @@ Zero runtime dependencies. The server is a 120-line relay. World generation is c
 
 ### 14.5 BBS Aesthetic Is the Soul
 Every screen looks like you connected to a 2400 baud modem. Box-drawing characters. Dim colors. Blinking cursors. The aesthetic isn't decoration — it's the entire emotional register of the product. The constraint of ASCII forces creativity in communication (speech bubbles, tile art, clever glyph choices).
+
+### 14.6 Readability Over Resolution
+The terminal is a social medium first. If you can't read chat, the product is broken — no matter how much world is visible. Font size is the fixed input; screen resolution is the derived output. A readable 80-column terminal beats a beautiful but illegible 200-column one. Every layout decision flows from this: chat lines, viewport size, status bar content — all computed from what fits at a legible font size, never the reverse.
