@@ -18,9 +18,12 @@ let currentLayout: LayoutConfig | null = null;
 let exploredTiles = new Set<string>();
 let lastMoveDirection = { dx: 0, dy: 0 };
 let chatDisplayName = ""; // "name#XXXX" for chat log
+let typingDebounceTimer: ReturnType<typeof setTimeout> | null = null;
+let lastTypingSent = "";
 
 const TICK_MS = 50; // 20 FPS
 const PROXIMITY_RADIUS = 30;
+const TYPING_DEBOUNCE_MS = 80; // debounce typing broadcasts
 
 /** Whether the world scene is currently in text input mode (chat) */
 export function isTextInput(): boolean {
@@ -120,6 +123,7 @@ export function exit(ctx: SceneContext): void {
   exploredTiles = new Set();
   chatDisplayName = "";
   cameraInitialized = false;
+  cancelTypingDebounce();
 }
 
 // ─── Game loop ────────────────────────────────────────────────────────────────
@@ -242,11 +246,17 @@ function handleChatInput(_ctx: SceneContext, key: string): void {
       }
       gameState.chatInput = "";
       gameState.inputMode = "move";
-      break;
+      clearTypingBubble(gameState, gameState.player.id);
+      cancelTypingDebounce();
+      return;
     case "\x1b":
       gameState.chatInput = "";
       gameState.inputMode = "move";
-      break;
+      clearTypingBubble(gameState, gameState.player.id);
+      cancelTypingDebounce();
+      // Send empty typing to clear remote bubbles
+      netClient?.sendTyping("");
+      return;
     case "\x7f":
     case "\b":
       gameState.chatInput = gameState.chatInput.slice(0, -1);
@@ -257,6 +267,68 @@ function handleChatInput(_ctx: SceneContext, key: string): void {
       }
       break;
   }
+
+  // Update local typing bubble
+  updateLocalTypingBubble(gameState);
+
+  // Debounce network broadcast
+  scheduleTypingBroadcast(gameState);
+}
+
+/** Update or create the local player's typing bubble. */
+function updateLocalTypingBubble(state: GameState): void {
+  const text = state.chatInput;
+  if (!text) {
+    clearTypingBubble(state, state.player.id);
+    return;
+  }
+
+  // Find existing typing bubble for this player
+  const existing = state.bubbles.find(b => b.playerId === state.player.id && b.typing);
+  if (existing) {
+    existing.text = text;
+    existing.worldX = state.player.worldX;
+    existing.worldY = state.player.worldY;
+    existing.createdTick = state.tick; // keep it fresh
+  } else {
+    state.bubbles.push({
+      playerId: state.player.id,
+      playerName: state.player.name,
+      text,
+      worldX: state.player.worldX,
+      worldY: state.player.worldY,
+      createdTick: state.tick,
+      duration: 9999, // typing bubbles don't expire naturally
+      typing: true,
+    });
+  }
+}
+
+/** Remove typing bubble for a given player. */
+function clearTypingBubble(state: GameState, playerId: string): void {
+  state.bubbles = state.bubbles.filter(b => !(b.playerId === playerId && b.typing));
+}
+
+/** Debounce typing broadcasts to avoid flooding the network. */
+function scheduleTypingBroadcast(state: GameState): void {
+  if (typingDebounceTimer) clearTimeout(typingDebounceTimer);
+  typingDebounceTimer = setTimeout(() => {
+    if (!state || !netClient) return;
+    const text = state.chatInput;
+    if (text !== lastTypingSent) {
+      lastTypingSent = text;
+      netClient.sendTyping(text);
+    }
+    typingDebounceTimer = null;
+  }, TYPING_DEBOUNCE_MS);
+}
+
+function cancelTypingDebounce(): void {
+  if (typingDebounceTimer) {
+    clearTimeout(typingDebounceTimer);
+    typingDebounceTimer = null;
+  }
+  lastTypingSent = "";
 }
 
 // ─── Interaction ──────────────────────────────────────────────────────────────
@@ -557,6 +629,9 @@ function handleServerMessage(state: GameState, msg: ServerMessage): void {
     case "player_chat": {
       const dist = Math.hypot(msg.worldX - state.player.worldX, msg.worldY - state.player.worldY);
       if (dist <= PROXIMITY_RADIUS) {
+        // Remove any typing bubble for this player (they finalized their message)
+        clearTypingBubble(state, msg.id);
+
         state.chatLog.push({
           id: crypto.randomUUID(),
           playerId: msg.id,
@@ -576,6 +651,38 @@ function handleServerMessage(state: GameState, msg: ServerMessage): void {
           createdTick: state.tick,
           duration: 100,
         });
+      }
+      break;
+    }
+    case "player_typing": {
+      const dist = Math.hypot(msg.worldX - state.player.worldX, msg.worldY - state.player.worldY);
+      if (dist <= PROXIMITY_RADIUS) {
+        if (!msg.text) {
+          // Empty text = stopped typing
+          clearTypingBubble(state, msg.id);
+        } else {
+          // Update or create typing bubble for this remote player
+          const existing = state.bubbles.find(b => b.playerId === msg.id && b.typing);
+          if (existing) {
+            existing.text = msg.text;
+            existing.worldX = msg.worldX;
+            existing.worldY = msg.worldY;
+            existing.createdTick = state.tick;
+          } else {
+            // Look up remote player name
+            const rp = state.remotePlayers.get(msg.id);
+            state.bubbles.push({
+              playerId: msg.id,
+              playerName: rp?.name ?? "???",
+              text: msg.text,
+              worldX: msg.worldX,
+              worldY: msg.worldY,
+              createdTick: state.tick,
+              duration: 9999,
+              typing: true,
+            });
+          }
+        }
       }
       break;
     }

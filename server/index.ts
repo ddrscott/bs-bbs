@@ -9,6 +9,7 @@ interface ConnectedPlayer {
   ws: WebSocket;
   player: PlayerState;
   lastPing: number;
+  lastTypingBroadcast: number;
 }
 
 interface WorldState {
@@ -66,6 +67,7 @@ wss.on("connection", (ws, req) => {
           ws,
           player: msg.player,
           lastPing: Date.now(),
+          lastTypingBroadcast: 0,
         };
         world.players.set(playerId, connectedPlayer);
 
@@ -119,6 +121,26 @@ wss.on("connection", (ws, req) => {
           type: "player_chat",
           id: playerId,
           name: cp.player.name,
+          text: msg.text,
+          worldX: cp.player.worldX,
+          worldY: cp.player.worldY,
+        });
+        break;
+      }
+
+      case "typing": {
+        if (!playerId) return;
+        const cp = world.players.get(playerId);
+        if (!cp) return;
+
+        // Rate limit: max ~10/sec per player
+        const now = Date.now();
+        if (now - cp.lastTypingBroadcast < 100) break;
+        cp.lastTypingBroadcast = now;
+
+        broadcastToWorld(world, playerId, {
+          type: "player_typing",
+          id: playerId,
           text: msg.text,
           worldX: cp.player.worldX,
           worldY: cp.player.worldY,

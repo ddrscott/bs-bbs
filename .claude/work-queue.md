@@ -1,6 +1,6 @@
 # Work Queue
 
-- [ ] Real-time chat: broadcast live typing letter-by-letter via WebSocket, speech bubbles update as users type ([detail](work-queue/realtime-chat-typing.md))
+- [x] Real-time chat: broadcast live typing letter-by-letter via WebSocket, speech bubbles update as users type ([detail](work-queue/realtime-chat-typing.md))
 - [x] Fix mobile text input & layout: text input invisible, status bar clipped, chat truncated — mobile is unplayable ([detail](work-queue/mobile-text-input.md))
 - [x] Respect browser font size: derive terminal font from the browser's default font size (rem-based) instead of hardcoded px, so users control readability via browser settings
 - [x] Browser session persistence: unregistered users keep their identity in localStorage so they don't re-enter a name on every visit

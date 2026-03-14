@@ -164,26 +164,56 @@ export function renderBubblesToBuffer(
     const sy = bubble.worldY - camera.y;
     if (sx < -30 || sx >= VIEWPORT_W + 30 || sy < -5 || sy >= VIEWPORT_H) continue;
 
-    // Fade effect in last 20 ticks
-    const fading = age > bubble.duration - 20;
-    const fg = fading ? "\x1b[2m\x1b[37m" : "\x1b[37m";
+    if (bubble.typing) {
+      // Typing bubble: dimmer, no border, blinking cursor
+      const displayText = bubble.text + ((tick % 20 < 10) ? "_" : " ");
+      const maxW = 28;
+      const lines = wrapText(displayText, maxW);
+      const boxW = Math.min(maxW, Math.max(...lines.map(l => l.length)));
+      const boxH = lines.length;
+      const boxLeft = sx - Math.floor(boxW / 2);
+      const boxTop = sy - 1 - boxH;
 
-    // Word wrap at 28 chars
-    const maxW = 28;
-    const lines = wrapText(bubble.text, maxW);
-    const boxW = Math.min(maxW, Math.max(...lines.map(l => l.length))) + 2;
-    const boxH = lines.length + 2;
-    const boxLeft = sx - Math.floor(boxW / 2);
-    const boxTop = sy - 1 - boxH; // above player row
+      const typingFg = "\x1b[2m\x1b[37m"; // dim white
+      const typingBg = "\x1b[48;5;235m";  // subtle dark bg
 
-    // Draw bubble box
-    drawBubbleBox(buf, boxLeft, boxTop, boxW, boxH, lines, fg, VIEWPORT_W, VIEWPORT_H);
+      for (let y = 0; y < boxH; y++) {
+        for (let x = 0; x < boxW; x++) {
+          const bx = boxLeft + x;
+          const by = boxTop + y;
+          if (bx < 0 || bx >= VIEWPORT_W || by < 0 || by >= VIEWPORT_H) continue;
 
-    // Pointer
-    const ptrX = sx;
-    const ptrY = boxTop + boxH;
-    if (ptrY >= 0 && ptrY < VIEWPORT_H && ptrX >= 0 && ptrX < VIEWPORT_W) {
-      buf[ptrY]![ptrX] = { char: "▼", fg, bg: "" };
+          const line = lines[y];
+          const ch = line && x < line.length ? line[x]! : " ";
+          buf[by]![bx] = { char: ch, fg: typingFg, bg: typingBg };
+        }
+      }
+
+      // Dim pointer
+      const ptrX = sx;
+      const ptrY = boxTop + boxH;
+      if (ptrY >= 0 && ptrY < VIEWPORT_H && ptrX >= 0 && ptrX < VIEWPORT_W) {
+        buf[ptrY]![ptrX] = { char: ".", fg: typingFg, bg: "" };
+      }
+    } else {
+      // Finalized bubble: full border
+      const fading = age > bubble.duration - 20;
+      const fg = fading ? "\x1b[2m\x1b[37m" : "\x1b[37m";
+
+      const maxW = 28;
+      const lines = wrapText(bubble.text, maxW);
+      const boxW = Math.min(maxW, Math.max(...lines.map(l => l.length))) + 2;
+      const boxH = lines.length + 2;
+      const boxLeft = sx - Math.floor(boxW / 2);
+      const boxTop = sy - 1 - boxH;
+
+      drawBubbleBox(buf, boxLeft, boxTop, boxW, boxH, lines, fg, VIEWPORT_W, VIEWPORT_H);
+
+      const ptrX = sx;
+      const ptrY = boxTop + boxH;
+      if (ptrY >= 0 && ptrY < VIEWPORT_H && ptrX >= 0 && ptrX < VIEWPORT_W) {
+        buf[ptrY]![ptrX] = { char: "▼", fg, bg: "" };
+      }
     }
   }
 }

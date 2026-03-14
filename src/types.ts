@@ -83,6 +83,7 @@ export interface Bubble {
   worldY: number;
   createdTick: number;
   duration: number; // ticks
+  typing?: boolean; // true = in-progress typing bubble (dimmer, no border)
 }
 
 // ─── Network ──────────────────────────────────────────────────────────────────
@@ -91,6 +92,7 @@ export type ClientMessage =
   | { type: "join"; player: PlayerState }
   | { type: "move"; worldX: number; worldY: number; z: number }
   | { type: "chat"; text: string }
+  | { type: "typing"; text: string }
   | { type: "interact"; tileX: number; tileY: number }
   | { type: "ping" };
 
@@ -98,6 +100,7 @@ export type ServerMessage =
   | { type: "state"; players: PlayerState[]; you: string }
   | { type: "player_move"; id: string; worldX: number; worldY: number; z: number }
   | { type: "player_chat"; id: string; name: string; text: string; worldX: number; worldY: number }
+  | { type: "player_typing"; id: string; text: string; worldX: number; worldY: number }
   | { type: "player_join"; player: PlayerState }
   | { type: "player_left"; id: string }
   | { type: "pong" };

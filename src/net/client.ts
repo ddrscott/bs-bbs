@@ -3,6 +3,7 @@ import type { GameState, ClientMessage, ServerMessage } from "../types.js";
 export interface NetClient {
   sendMove: (worldX: number, worldY: number, z: number) => void;
   sendChat: (text: string) => void;
+  sendTyping: (text: string) => void;
   close: () => void;
 }
 
@@ -78,6 +79,13 @@ export function createNetClient(
     sendChat(text: string) {
       if (ws?.readyState === WebSocket.OPEN) {
         const msg: ClientMessage = { type: "chat", text };
+        ws.send(JSON.stringify(msg));
+      }
+    },
+
+    sendTyping(text: string) {
+      if (ws?.readyState === WebSocket.OPEN) {
+        const msg: ClientMessage = { type: "typing", text };
         ws.send(JSON.stringify(msg));
       }
     },

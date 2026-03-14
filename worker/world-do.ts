@@ -12,6 +12,7 @@ interface ConnectedPlayer {
   ws: WebSocket;
   player: PlayerState;
   lastPing: number;
+  lastTypingBroadcast: number;
 }
 
 export class WorldDO implements DurableObject {
@@ -63,6 +64,7 @@ export class WorldDO implements DurableObject {
           ws,
           player: msg.player,
           lastPing: Date.now(),
+          lastTypingBroadcast: 0,
         };
         this.players.set(playerId, connectedPlayer);
 
@@ -118,6 +120,27 @@ export class WorldDO implements DurableObject {
           type: "player_chat",
           id: playerId,
           name: cp.player.name,
+          text: msg.text,
+          worldX: cp.player.worldX,
+          worldY: cp.player.worldY,
+        });
+        break;
+      }
+
+      case "typing": {
+        const playerId = this.getPlayerId(ws);
+        if (!playerId) return;
+        const cp = this.players.get(playerId);
+        if (!cp) return;
+
+        // Rate limit: max ~10/sec per player
+        const now = Date.now();
+        if (now - cp.lastTypingBroadcast < 100) break;
+        cp.lastTypingBroadcast = now;
+
+        this.broadcast(playerId, {
+          type: "player_typing",
+          id: playerId,
           text: msg.text,
           worldX: cp.player.worldX,
           worldY: cp.player.worldY,
