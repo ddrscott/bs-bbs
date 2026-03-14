@@ -2,6 +2,7 @@ import type { Tile, Room, RoomType } from "../types.js";
 import { CHUNK_SIZE } from "../types.js";
 import { TILES } from "./tiles.js";
 import { Rng } from "./seed.js";
+import { placeArtInBuilding, getArtPool } from "./art.js";
 
 // ─── BSP Tree ─────────────────────────────────────────────────────────────────
 
@@ -372,6 +373,9 @@ export function generateBuildingFloor(seed: number): { tiles: Tile[][]; rooms: R
   tiles[elevY]![elevX] = { ...TILES.elevator };
   tiles[elevY]![elevX + 1] = { ...TILES.stairsUp };
   tiles[elevY + 1]![elevX] = { ...TILES.stairsDown };
+
+  // Place ASCII art paintings on walls
+  placeArtInBuilding(tiles, rooms, rng, getArtPool());
 
   return { tiles, rooms };
 }

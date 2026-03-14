@@ -2,6 +2,7 @@ import type { Tile } from "../types.js";
 import { CHUNK_SIZE } from "../types.js";
 import { TILES } from "./tiles.js";
 import { Rng } from "./seed.js";
+import { placeArtOutdoors, getArtPool } from "./art.js";
 
 /** Generate a street chunk. Direction: "v" = vertical road, "h" = horizontal, "x" = crossroads */
 export function generateStreet(
@@ -172,6 +173,9 @@ export function generatePark(seed: number): { tiles: Tile[][] } {
   tiles[mid + 2]![mid - 2] = { ...TILES.parkBench };
   tiles[mid + 2]![mid + 2] = { ...TILES.parkBench };
 
+  // Outdoor ASCII art
+  placeArtOutdoors(tiles, rng, getArtPool());
+
   return { tiles };
 }
 
@@ -237,6 +241,9 @@ export function generatePlaza(seed: number): { tiles: Tile[][] } {
       if (rng.chance(0.5)) tiles[y]![x] = { ...TILES.tree };
     }
   }
+
+  // Outdoor ASCII art in plaza
+  placeArtOutdoors(tiles, rng, getArtPool());
 
   return { tiles };
 }
