@@ -1,5 +1,6 @@
 import type { SceneContext, GameState, PlayerState, InputMode, ChatMessage, Bubble, ServerMessage, LayoutConfig } from "../types.js";
 import { CHUNK_SIZE, worldSeedFromSlug } from "../types.js";
+import { loadIdentity, formatName, type PlayerIdentity } from "../identity.js";
 import { renderFrame, hideCursor } from "../render.js";
 import { updateChunks, getBiome, getBuildingName } from "../world/chunk.js";
 import { movePlayer } from "../player/movement.js";
@@ -16,23 +17,28 @@ let currentCtx: SceneContext | null = null;
 let currentLayout: LayoutConfig | null = null;
 let exploredTiles = new Set<string>();
 let lastMoveDirection = { dx: 0, dy: 0 };
+let chatDisplayName = ""; // "name#XXXX" for chat log
 
 const TICK_MS = 50; // 20 FPS
 const PROXIMITY_RADIUS = 30;
 
 export function enter(ctx: SceneContext, data?: unknown): void {
-  const sceneData = data as { name?: string; worldSlug?: string } | undefined;
-  const playerName = sceneData?.name ?? `player_${Math.random().toString(36).slice(2, 6)}`;
+  const sceneData = data as { identity?: PlayerIdentity; worldSlug?: string } | undefined;
   const worldSlug = sceneData?.worldSlug ?? "lobby";
   const worldSeed = worldSeedFromSlug(worldSlug);
+
+  // Resolve identity: from scene data, localStorage, or generate a fallback
+  const identity: PlayerIdentity = sceneData?.identity
+    ?? loadIdentity()
+    ?? { name: `player_${Math.random().toString(36).slice(2, 6)}`, discriminator: "0000", id: crypto.randomUUID(), color: "\x1b[36m" };
 
   // Spawn at the plaza center (chunk 0,0 center = world 32,32)
   // The plaza is a wide open area with guaranteed walkable tiles
   const player: PlayerState = {
-    id: crypto.randomUUID(),
-    name: playerName,
+    id: identity.id,
+    name: identity.name,
     glyph: "@",
-    color: "\x1b[36m",
+    color: identity.color,
     worldX: 32,
     worldY: 34,
     z: 0,
@@ -71,8 +77,11 @@ export function enter(ctx: SceneContext, data?: unknown): void {
   // Update camera
   updateCamera(gameState);
 
+  // Store formatted name for chat
+  chatDisplayName = formatName(identity);
+
   // Welcome messages with orientation
-  addSystemMessage(gameState, `Welcome to BS-BBS, ${playerName}!`);
+  addSystemMessage(gameState, `Welcome to BS-BBS, ${chatDisplayName}!`);
   addSystemMessage(gameState, "You're in the plaza. Office buildings are in every direction.");
   addSystemMessage(gameState, "WASD to move | Tab to chat | E to interact | M for minimap");
 
@@ -106,6 +115,7 @@ export function exit(ctx: SceneContext): void {
   gameState = null;
   currentLayout = null;
   exploredTiles = new Set();
+  chatDisplayName = "";
 }
 
 // ─── Game loop ────────────────────────────────────────────────────────────────
@@ -424,7 +434,7 @@ function sendChatMessage(state: GameState, text: string): void {
   const msg: ChatMessage = {
     id: crypto.randomUUID(),
     playerId: state.player.id,
-    playerName: state.player.name,
+    playerName: chatDisplayName,
     text,
     worldX: state.player.worldX,
     worldY: state.player.worldY,
@@ -435,7 +445,7 @@ function sendChatMessage(state: GameState, text: string): void {
   state.chatLog.push(msg);
   state.bubbles.push({
     playerId: state.player.id,
-    playerName: state.player.name,
+    playerName: state.player.name,  // bubbles show short name
     text,
     worldX: state.player.worldX,
     worldY: state.player.worldY,

@@ -1,5 +1,6 @@
 import type { SceneContext } from "../types.js";
 import { c, hideCursor } from "../render.js";
+import { loadIdentity } from "../identity.js";
 
 let keyHandler: ((key: string) => void) | null = null;
 
@@ -43,7 +44,14 @@ export function enter(ctx: SceneContext): void {
       case "\r":  // Enter
       case "\n": {
         const worldSlug = (typeof window !== "undefined" && (window as unknown as Record<string, string>).__bsBbsWorldSlug) || "lobby";
-        ctx.navigate("world", { worldSlug });
+        const identity = loadIdentity();
+        if (identity) {
+          // Returning player — skip name selection, go straight to world
+          ctx.navigate("world", { identity, worldSlug });
+        } else {
+          // New player — choose a handle first
+          ctx.navigate("name", { worldSlug });
+        }
         break;
       }
       case "h":

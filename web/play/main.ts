@@ -7,6 +7,7 @@ import { computeTerminalSize, computeLayout } from "../../src/types.js";
 
 import * as titleScene from "../../src/scenes/title.js";
 import * as helpScene from "../../src/scenes/help.js";
+import * as nameScene from "../../src/scenes/name.js";
 import * as worldScene from "../../src/scenes/world.js";
 
 // ─── Font & layout configuration ─────────────────────────────────────────────
@@ -122,6 +123,7 @@ term.onData((data) => {
 const scenes: Record<string, { enter: (ctx: SceneContext, data?: unknown) => void; exit: (ctx: SceneContext) => void }> = {
   title: titleScene,
   help: helpScene,
+  name: nameScene,
   world: worldScene,
 };
 
