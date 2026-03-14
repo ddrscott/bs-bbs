@@ -103,7 +103,7 @@ function handleResize() {
     ctx.cols = cols;
     ctx.rows = rows;
     ctx.layout = currentLayout;
-    // Re-render current scene
+    // Re-render current scene with new layout
     if (currentSceneName) {
       navigate(currentSceneName, currentSceneData);
     }
@@ -113,7 +113,7 @@ function handleResize() {
 window.addEventListener("resize", handleResize);
 // On mobile, visualViewport resize fires when virtual keyboard appears/disappears
 window.visualViewport?.addEventListener("resize", () => {
-  // Also adjust terminal container to match visual viewport (avoids keyboard overlap)
+  // Adjust terminal container to match visual viewport (avoids keyboard overlap)
   const termEl = document.getElementById("terminal");
   if (termEl && window.visualViewport) {
     termEl.style.height = `${window.visualViewport.height}px`;
@@ -168,7 +168,6 @@ function heldDirection(): { dx: number; dy: number } {
 function emitMovement(): void {
   const { dx, dy } = heldDirection();
   if (dx === 0 && dy === 0) return;
-  // Encode as a special key string the world scene can parse
   // Diagonal keys: q=up-left, x=up-right, z=down-left, c=down-right
   if (dx === -1 && dy === -1) { inputEmitter.emit("q"); return; }
   if (dx === 1 && dy === -1) { inputEmitter.emit("x"); return; }
@@ -194,14 +193,9 @@ function stopMoveLoop(): void {
   }
 }
 
-/** Check if text input is active (chat mode, name entry, or overlay focused) */
+/** Check if text input is active (chat mode or name scene) */
 function isTextInputActive(): boolean {
-  const active = document.activeElement;
-  if (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement) return true;
-  if (chatOverlay && chatOverlay.style.display !== "none") return true;
-  // Check if the game scene is in chat input mode
   if (worldScene.isTextInput()) return true;
-  // Don't intercept on name scene either
   if (currentSceneName === "name") return true;
   return false;
 }
@@ -255,159 +249,16 @@ function initTouch(): void {
 // Always init touch — works on tablets and touch-enabled laptops too
 initTouch();
 
-// ─── Mobile chat overlay ─────────────────────────────────────────────────────
-// On mobile, tapping the input area opens a native text input so the virtual
-// keyboard appears. Typed text is forwarded to the game as if typed on a
-// physical keyboard, and Enter sends the message.
-
-let chatOverlay: HTMLInputElement | null = null;
-/** Current overlay mode: "chat" sends all chars + Enter; "name" streams chars live. */
-let overlayMode: "chat" | "name" = "chat";
-
-function createChatOverlay(): void {
-  if (chatOverlay) return;
-
-  const input = document.createElement("input");
-  input.type = "text";
-  input.id = "mobile-chat";
-  input.placeholder = "Say something...";
-  input.autocomplete = "off";
-  input.autocapitalize = "off";
-  input.spellcheck = false;
-  input.enterKeyHint = "send";
-
-  Object.assign(input.style, {
-    position: "fixed",
-    bottom: "0",
-    left: "0",
-    width: "100%",
-    height: "44px",
-    background: "#111",
-    color: "#c0c0c0",
-    border: "none",
-    borderTop: "1px solid #333",
-    padding: "0 12px",
-    fontSize: "16px", // prevents iOS zoom on focus
-    fontFamily: "'Roboto Mono', monospace",
-    zIndex: "1000",
-    outline: "none",
-    display: "none",
-  });
-
-  input.addEventListener("keydown", (e) => {
-    if (e.key === "Enter") {
-      e.preventDefault();
-      if (overlayMode === "name") {
-        // Name mode: Enter confirms the name
-        inputEmitter.emit("\r");
-        input.value = "";
-        hideChatOverlay();
-      } else {
-        const text = input.value.trim();
-        if (text) {
-          // Send each character then Enter — the game's chat handler expects
-          // individual chars followed by \r
-          for (const ch of text) {
-            inputEmitter.emit(ch);
-          }
-          inputEmitter.emit("\r");
-        }
-        input.value = "";
-        hideChatOverlay();
-      }
-    } else if (e.key === "Escape") {
-      e.preventDefault();
-      input.value = "";
-      inputEmitter.emit("\x1b"); // escape to cancel
-      hideChatOverlay();
-    }
-  });
-
-  // In name mode, stream characters live so the name screen renders them
-  input.addEventListener("input", () => {
-    if (overlayMode !== "name") return;
-    // The name screen builds its own `currentName` from individual char events.
-    // We need to diff what changed. Simplest: clear game-side name and replay.
-    // Send a clear (many backspaces) then the current value.
-    // But that's hacky. Instead, track what the game has vs what the input has.
-    syncNameInput(input.value);
-  });
-
-  // Prevent touch events on the input from being captured by the touch controller
-  input.addEventListener("touchstart", (e) => e.stopPropagation());
-  input.addEventListener("touchmove", (e) => e.stopPropagation());
-  input.addEventListener("touchend", (e) => e.stopPropagation());
-
-  document.body.appendChild(input);
-  chatOverlay = input;
-}
-
-/** Track what the game-side name handler has received so we can diff. */
-let lastSyncedName = "";
-
-function syncNameInput(currentValue: string): void {
-  // Delete chars that were removed
-  while (lastSyncedName.length > currentValue.length) {
-    inputEmitter.emit("\x7f"); // backspace
-    lastSyncedName = lastSyncedName.slice(0, -1);
-  }
-  // Add chars that were added
-  while (lastSyncedName.length < currentValue.length) {
-    const nextChar = currentValue[lastSyncedName.length]!;
-    inputEmitter.emit(nextChar);
-    lastSyncedName += nextChar;
-  }
-  // Handle mid-string edits (user moved cursor): clear and replay
-  if (lastSyncedName !== currentValue) {
-    // Clear all
-    for (let i = 0; i < lastSyncedName.length; i++) {
-      inputEmitter.emit("\x7f");
-    }
-    // Replay
-    for (const ch of currentValue) {
-      inputEmitter.emit(ch);
-    }
-    lastSyncedName = currentValue;
-  }
-}
-
-function showChatOverlay(mode: "chat" | "name" = "chat"): void {
-  if (!chatOverlay) createChatOverlay();
-  if (!chatOverlay) return;
-  overlayMode = mode;
-  if (mode === "name") {
-    chatOverlay.placeholder = "Your name...";
-    chatOverlay.enterKeyHint = "done";
-    chatOverlay.maxLength = 16;
-    chatOverlay.pattern = "[a-zA-Z0-9_]+";
-    lastSyncedName = "";
-  } else {
-    chatOverlay.placeholder = "Say something...";
-    chatOverlay.enterKeyHint = "send";
-    chatOverlay.maxLength = 500;
-    chatOverlay.pattern = "";
-  }
-  chatOverlay.value = "";
-  chatOverlay.style.display = "block";
-  chatOverlay.focus();
-}
-
-function hideChatOverlay(): void {
-  if (!chatOverlay) return;
-  chatOverlay.style.display = "none";
-  chatOverlay.blur();
-  term.focus();
-}
-
 // ─── Mobile chat button ──────────────────────────────────────────────────────
-// A floating "chat" button on mobile that opens the chat overlay
+// A floating button on mobile that enters chat mode and focuses xterm's
+// built-in textarea so the virtual keyboard appears.
 
 function createMobileChatButton(): void {
   if (!isMobile) return;
 
   const btn = document.createElement("button");
   btn.id = "mobile-chat-btn";
-  btn.textContent = "💬";
+  btn.textContent = "...";
   btn.setAttribute("aria-label", "Open chat");
 
   Object.assign(btn.style, {
@@ -434,9 +285,9 @@ function createMobileChatButton(): void {
   btn.addEventListener("click", (e) => {
     e.preventDefault();
     e.stopPropagation();
-    // Enter chat mode in-game, then show the overlay for typing
+    // Enter chat mode in-game and focus xterm for keyboard input
     inputEmitter.emit("/");
-    showChatOverlay("chat");
+    term.focus();
   });
 
   // Prevent touch from propagating to game touch controller
@@ -446,7 +297,6 @@ function createMobileChatButton(): void {
   document.body.appendChild(btn);
 }
 
-createChatOverlay();
 createMobileChatButton();
 
 // ─── Scene system ─────────────────────────────────────────────────────────────
@@ -468,7 +318,6 @@ function writeFrame(data: string): void {
 
 function navigate(scene: string, data?: unknown): void {
   currentScene?.exit(ctx);
-  hideChatOverlay();
   currentSceneName = scene;
   currentSceneData = data;
   writeFrame("\x1b[2J\x1b[H");
@@ -479,12 +328,6 @@ function navigate(scene: string, data?: unknown): void {
   }
   currentScene = target;
   target.enter(ctx, data);
-
-  // On mobile, auto-show the text input for the name scene
-  if (isMobile && scene === "name") {
-    // Small delay to let the scene render first
-    setTimeout(() => showChatOverlay("name"), 300);
-  }
 }
 
 function cleanup(): void {
@@ -533,14 +376,10 @@ if (existingIdentity) {
 
 term.focus();
 
-// Re-focus on click (but not if mobile chat input is active)
-document.addEventListener("click", (e) => {
-  const target = e.target as HTMLElement;
-  if (target.id === "mobile-chat" || target.id === "mobile-chat-btn") return;
-  term.focus();
-});
+// Re-focus terminal on click/touch (xterm's textarea handles keyboard input)
+document.addEventListener("click", () => term.focus());
 document.addEventListener("touchstart", (e) => {
   const target = e.target as HTMLElement;
-  if (target.id === "mobile-chat" || target.id === "mobile-chat-btn") return;
+  if (target.id === "mobile-chat-btn") return;
   term.focus();
 });
