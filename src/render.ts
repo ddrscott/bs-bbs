@@ -1,0 +1,423 @@
+import type { GameState, Bubble, ChatMessage, PlayerState, Tile, Chunk } from "./types.js";
+import { COLS, ROWS, VIEWPORT_W, VIEWPORT_H, CHAT_LINES, CHUNK_SIZE } from "./types.js";
+
+// ─── ANSI helpers ─────────────────────────────────────────────────────────────
+
+export const c = {
+  reset: "\x1b[0m",
+  bold: "\x1b[1m",
+  dim: "\x1b[2m",
+  red: "\x1b[31m",
+  green: "\x1b[32m",
+  yellow: "\x1b[33m",
+  blue: "\x1b[34m",
+  magenta: "\x1b[35m",
+  cyan: "\x1b[36m",
+  white: "\x1b[37m",
+  gray: "\x1b[90m",
+  brightCyan: "\x1b[96m",
+  brightYellow: "\x1b[93m",
+  brightGreen: "\x1b[92m",
+  brightWhite: "\x1b[97m",
+  brightRed: "\x1b[91m",
+  bgBlack: "\x1b[40m",
+  bgDark: "\x1b[48;5;233m",
+};
+
+/** Move cursor to row,col (1-indexed) */
+export function moveTo(row: number, col: number): string {
+  return `\x1b[${row};${col}H`;
+}
+
+/** Clear from cursor to end of line */
+export const clearEOL = "\x1b[K";
+
+/** Hide/show cursor */
+export const hideCursor = "\x1b[?25l";
+export const showCursor = "\x1b[?25h";
+
+// ─── Frame buffer cell ────────────────────────────────────────────────────────
+
+export interface Cell {
+  char: string;
+  fg: string;
+  bg: string;
+}
+
+function emptyCell(): Cell {
+  return { char: " ", fg: "", bg: "\x1b[40m" };
+}
+
+// ─── Frame buffer ─────────────────────────────────────────────────────────────
+
+export function createFrameBuffer(w: number, h: number): Cell[][] {
+  const buf: Cell[][] = [];
+  for (let y = 0; y < h; y++) {
+    const row: Cell[] = [];
+    for (let x = 0; x < w; x++) {
+      row.push(emptyCell());
+    }
+    buf.push(row);
+  }
+  return buf;
+}
+
+// ─── Render tile layers into frame buffer ─────────────────────────────────────
+
+export function renderWorldToBuffer(
+  buf: Cell[][],
+  state: GameState,
+): void {
+  const { camera, chunks } = state;
+  const camX = camera.x;
+  const camY = camera.y;
+
+  for (let sy = 0; sy < VIEWPORT_H; sy++) {
+    for (let sx = 0; sx < VIEWPORT_W; sx++) {
+      const wx = camX + sx;
+      const wy = camY + sy;
+
+      const cx = Math.floor(wx / CHUNK_SIZE);
+      const cy = Math.floor(wy / CHUNK_SIZE);
+      const key = `${cx},${cy},${state.player.z}`;
+      const chunk = chunks.get(key);
+
+      if (!chunk) {
+        // Unloaded chunk - show void
+        buf[sy]![sx] = { char: " ", fg: "", bg: "\x1b[40m" };
+        continue;
+      }
+
+      const lx = ((wx % CHUNK_SIZE) + CHUNK_SIZE) % CHUNK_SIZE;
+      const ly = ((wy % CHUNK_SIZE) + CHUNK_SIZE) % CHUNK_SIZE;
+      const tile = chunk.tiles[ly]?.[lx];
+
+      if (tile) {
+        buf[sy]![sx] = { char: tile.glyph, fg: tile.fg, bg: tile.bg };
+      }
+    }
+  }
+}
+
+// ─── Render players into buffer ───────────────────────────────────────────────
+
+export function renderPlayersToBuffer(
+  buf: Cell[][],
+  state: GameState,
+): void {
+  const { camera, player, remotePlayers } = state;
+
+  // Render remote players
+  for (const [, rp] of remotePlayers) {
+    if (rp.z !== player.z) continue;
+    renderPlayerGlyph(buf, rp, camera, false);
+  }
+
+  // Render local player on top
+  renderPlayerGlyph(buf, player, camera, true);
+}
+
+function renderPlayerGlyph(
+  buf: Cell[][],
+  p: PlayerState,
+  camera: { x: number; y: number },
+  isLocal: boolean,
+): void {
+  const sx = p.worldX - camera.x;
+  const sy = p.worldY - camera.y;
+
+  if (sx < 0 || sx >= VIEWPORT_W || sy < 0 || sy >= VIEWPORT_H) return;
+
+  // Player glyph
+  const color = isLocal ? "\x1b[1m\x1b[97m" : p.color;
+  buf[sy]![sx] = { char: p.glyph, fg: color, bg: "\x1b[40m" };
+
+  // Player name above (centered)
+  const name = p.name;
+  const nameStart = sx - Math.floor(name.length / 2);
+  const nameY = sy - 1;
+  if (nameY >= 0 && nameY < VIEWPORT_H) {
+    const nameColor = isLocal ? "\x1b[1m\x1b[96m" : `\x1b[2m${p.color}`;
+    for (let i = 0; i < name.length; i++) {
+      const nx = nameStart + i;
+      if (nx >= 0 && nx < VIEWPORT_W) {
+        buf[nameY]![nx] = { char: name[i]!, fg: nameColor, bg: "" };
+      }
+    }
+  }
+}
+
+// ─── Render speech bubbles ────────────────────────────────────────────────────
+
+export function renderBubblesToBuffer(
+  buf: Cell[][],
+  state: GameState,
+): void {
+  const { camera, bubbles, tick } = state;
+
+  for (const bubble of bubbles) {
+    const age = tick - bubble.createdTick;
+    if (age > bubble.duration) continue;
+
+    const sx = bubble.worldX - camera.x;
+    const sy = bubble.worldY - camera.y;
+    if (sx < -30 || sx >= VIEWPORT_W + 30 || sy < -5 || sy >= VIEWPORT_H) continue;
+
+    // Fade effect in last 20 ticks
+    const fading = age > bubble.duration - 20;
+    const fg = fading ? "\x1b[2m\x1b[37m" : "\x1b[37m";
+
+    // Word wrap at 28 chars
+    const maxW = 28;
+    const lines = wrapText(bubble.text, maxW);
+    const boxW = Math.min(maxW, Math.max(...lines.map(l => l.length))) + 2;
+    const boxH = lines.length + 2;
+    const boxLeft = sx - Math.floor(boxW / 2);
+    const boxTop = sy - 2 - boxH; // above name
+
+    // Draw bubble box
+    drawBubbleBox(buf, boxLeft, boxTop, boxW, boxH, lines, fg);
+
+    // Pointer
+    const ptrX = sx;
+    const ptrY = boxTop + boxH;
+    if (ptrY >= 0 && ptrY < VIEWPORT_H && ptrX >= 0 && ptrX < VIEWPORT_W) {
+      buf[ptrY]![ptrX] = { char: "▼", fg, bg: "" };
+    }
+  }
+}
+
+function drawBubbleBox(
+  buf: Cell[][],
+  left: number,
+  top: number,
+  w: number,
+  h: number,
+  lines: string[],
+  fg: string,
+): void {
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const bx = left + x;
+      const by = top + y;
+      if (bx < 0 || bx >= VIEWPORT_W || by < 0 || by >= VIEWPORT_H) continue;
+
+      let ch = " ";
+      if (y === 0 && x === 0) ch = "┌";
+      else if (y === 0 && x === w - 1) ch = "┐";
+      else if (y === h - 1 && x === 0) ch = "└";
+      else if (y === h - 1 && x === w - 1) ch = "┘";
+      else if (y === 0 || y === h - 1) ch = "─";
+      else if (x === 0 || x === w - 1) ch = "│";
+      else {
+        const lineIdx = y - 1;
+        const charIdx = x - 1;
+        const line = lines[lineIdx];
+        ch = line && charIdx < line.length ? line[charIdx]! : " ";
+      }
+
+      buf[by]![bx] = { char: ch, fg, bg: "\x1b[48;5;234m" };
+    }
+  }
+}
+
+function wrapText(text: string, maxW: number): string[] {
+  const words = text.split(" ");
+  const lines: string[] = [];
+  let line = "";
+
+  for (const word of words) {
+    if (line.length + word.length + (line ? 1 : 0) > maxW) {
+      if (line) lines.push(line);
+      line = word;
+    } else {
+      line = line ? `${line} ${word}` : word;
+    }
+  }
+  if (line) lines.push(line);
+  return lines.length > 0 ? lines : [""];
+}
+
+// ─── Render minimap ───────────────────────────────────────────────────────────
+
+export function renderMinimapToBuffer(
+  buf: Cell[][],
+  state: GameState,
+): void {
+  if (!state.showMinimap) return;
+
+  const mmW = 24;
+  const mmH = 12;
+  const mmX = VIEWPORT_W - mmW - 2;
+  const mmY = 2;
+
+  // Draw border
+  for (let y = 0; y < mmH; y++) {
+    for (let x = 0; x < mmW; x++) {
+      const bx = mmX + x;
+      const by = mmY + y;
+      if (bx < 0 || bx >= VIEWPORT_W || by < 0 || by >= VIEWPORT_H) continue;
+
+      if (y === 0 || y === mmH - 1 || x === 0 || x === mmW - 1) {
+        buf[by]![bx] = { char: y === 0 || y === mmH - 1 ? "─" : "│", fg: "\x1b[2m\x1b[36m", bg: "\x1b[48;5;232m" };
+      } else {
+        // Sample world at lower resolution (each minimap cell = 8x8 world tiles)
+        const wx = state.player.worldX + (x - mmW / 2) * 8;
+        const wy = state.player.worldY + (y - mmH / 2) * 8;
+        const cx = Math.floor(wx / CHUNK_SIZE);
+        const cy = Math.floor(wy / CHUNK_SIZE);
+        const key = `${cx},${cy},${state.player.z}`;
+        const chunk = state.chunks.get(key);
+
+        let ch = " ";
+        let fg = "\x1b[2m\x1b[90m";
+
+        if (chunk) {
+          const lx = ((wx % CHUNK_SIZE) + CHUNK_SIZE) % CHUNK_SIZE;
+          const ly = ((wy % CHUNK_SIZE) + CHUNK_SIZE) % CHUNK_SIZE;
+          const tile = chunk.tiles[ly]?.[lx];
+          if (tile && !tile.walkable) {
+            ch = "▪";
+            fg = "\x1b[2m\x1b[37m";
+          }
+        }
+
+        // Show player position
+        if (Math.abs(wx - state.player.worldX) < 4 && Math.abs(wy - state.player.worldY) < 4) {
+          ch = "@";
+          fg = "\x1b[1m\x1b[97m";
+        }
+
+        // Show other players
+        for (const [, rp] of state.remotePlayers) {
+          if (rp.z === state.player.z && Math.abs(wx - rp.worldX) < 4 && Math.abs(wy - rp.worldY) < 4) {
+            ch = "·";
+            fg = "\x1b[1m\x1b[92m";
+          }
+        }
+
+        buf[by]![bx] = { char: ch, fg, bg: "\x1b[48;5;232m" };
+      }
+    }
+  }
+}
+
+// ─── Serialize frame buffer to ANSI string ────────────────────────────────────
+
+function serializeRow(row: Cell[]): string {
+  let out = "";
+  let lastFg = "";
+  let lastBg = "";
+
+  for (const cell of row) {
+    if (cell.fg !== lastFg || cell.bg !== lastBg) {
+      out += c.reset;
+      if (cell.bg) out += cell.bg;
+      if (cell.fg) out += cell.fg;
+      lastFg = cell.fg;
+      lastBg = cell.bg;
+    }
+    out += cell.char;
+  }
+  out += c.reset;
+  return out;
+}
+
+// ─── Full frame render ────────────────────────────────────────────────────────
+
+export function renderFrame(state: GameState): string {
+  const lines: string[] = [];
+
+  // ── Top border ──
+  lines.push(`${c.cyan}╔${"═".repeat(COLS - 2)}╗${c.reset}`);
+
+  // ── Status bar ──
+  const loc = `Floor ${state.player.z + 1}`;
+  const lvl = `Lv.${state.player.level}`;
+  const xpBar = renderBar(state.player.xp, xpForLevel(state.player.level), 10);
+  const hp = "♥".repeat(Math.ceil(state.player.hp / 20));
+  const onlineCount = state.remotePlayers.size + 1;
+  const clock = new Date().toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true }).toLowerCase();
+
+  const leftStatus = ` ${c.bold}${c.brightCyan}♦ BS-BBS${c.reset}  ${c.dim}${loc}${c.reset}`;
+  const rightStatus = `${c.dim}${lvl}${c.reset} ${c.yellow}${xpBar}${c.reset}  ${c.red}${hp}${c.reset}  ${c.dim}${clock}${c.reset}  ${c.green}${onlineCount} online${c.reset} `;
+  const statusPadding = COLS - 2 - stripAnsi(leftStatus).length - stripAnsi(rightStatus).length;
+  lines.push(`${c.cyan}║${c.reset}${leftStatus}${" ".repeat(Math.max(0, statusPadding))}${rightStatus}${c.cyan}║${c.reset}`);
+
+  // ── Divider ──
+  lines.push(`${c.cyan}╠${"═".repeat(COLS - 2)}╣${c.reset}`);
+
+  // ── Game viewport ──
+  const buf = createFrameBuffer(VIEWPORT_W, VIEWPORT_H);
+  renderWorldToBuffer(buf, state);
+  renderPlayersToBuffer(buf, state);
+  renderBubblesToBuffer(buf, state);
+  renderMinimapToBuffer(buf, state);
+
+  for (let y = 0; y < VIEWPORT_H; y++) {
+    lines.push(`${c.cyan}║${c.reset}${serializeRow(buf[y]!)}${c.reset}${c.cyan}║${c.reset}`);
+  }
+
+  // ── Chat divider ──
+  lines.push(`${c.cyan}╠${"═".repeat(COLS - 2)}╣${c.reset}`);
+
+  // ── Chat history ──
+  const recentChat = state.chatLog.slice(-CHAT_LINES);
+  for (let i = 0; i < CHAT_LINES; i++) {
+    const msg = recentChat[i];
+    if (msg) {
+      const line = formatChatMessage(msg);
+      const padLen = COLS - 2 - stripAnsi(line).length;
+      lines.push(`${c.cyan}║${c.reset}${line}${" ".repeat(Math.max(0, padLen))}${c.cyan}║${c.reset}`);
+    } else {
+      lines.push(`${c.cyan}║${" ".repeat(COLS - 2)}${c.cyan}║${c.reset}`);
+    }
+  }
+
+  // ── Input divider ──
+  lines.push(`${c.cyan}╠${"═".repeat(COLS - 2)}╣${c.reset}`);
+
+  // ── Input line ──
+  let inputLine: string;
+  if (state.inputMode === "chat") {
+    inputLine = ` ${c.dim}say:${c.reset} ${c.bold}${state.chatInput}${c.reset}█`;
+  } else {
+    inputLine = ` ${c.dim}[wasd]${c.reset} move  ${c.dim}[e]${c.reset} interact  ${c.dim}[/]${c.reset} chat  ${c.dim}[tab]${c.reset} chat mode  ${c.dim}[m]${c.reset} minimap`;
+  }
+  const inputPad = COLS - 2 - stripAnsi(inputLine).length;
+  lines.push(`${c.cyan}║${c.reset}${inputLine}${" ".repeat(Math.max(0, inputPad))}${c.cyan}║${c.reset}`);
+
+  // ── Bottom border ──
+  lines.push(`${c.cyan}╚${"═".repeat(COLS - 2)}╝${c.reset}`);
+
+  return hideCursor + "\x1b[H" + lines.join("\n");
+}
+
+// ─── Helpers ──────────────────────────────────────────────────────────────────
+
+function stripAnsi(str: string): string {
+  return str.replace(/\x1b\[[0-9;]*m/g, "");
+}
+
+function renderBar(value: number, max: number, width: number): string {
+  const filled = Math.round((value / Math.max(1, max)) * width);
+  return "█".repeat(Math.min(width, Math.max(0, filled))) + "░".repeat(Math.max(0, width - filled));
+}
+
+function xpForLevel(level: number): number {
+  return level * level * 20 + 80;
+}
+
+function formatChatMessage(msg: ChatMessage): string {
+  const time = new Date(msg.timestamp).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: false });
+  switch (msg.type) {
+    case "proximity":
+      return ` ${c.dim}[${time}]${c.reset} ${c.bold}${msg.playerName}${c.reset}: ${msg.text}`;
+    case "zone":
+      return ` ${c.dim}[${time}]${c.reset} ${c.cyan}[zone]${c.reset} ${c.bold}${msg.playerName}${c.reset}: ${msg.text}`;
+    case "system":
+      return ` ${c.dim}[${time}]${c.reset} ${c.yellow}★${c.reset} ${msg.text}`;
+    case "whisper":
+      return ` ${c.dim}[${time}]${c.reset} ${c.magenta}→ ${msg.playerName} whispers${c.reset}: ${msg.text}`;
+  }
+}

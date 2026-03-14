@@ -1,0 +1,553 @@
+import type { SceneContext, GameState, PlayerState, InputMode, ChatMessage, Bubble, ServerMessage } from "../types.js";
+import { COLS, ROWS, VIEWPORT_W, VIEWPORT_H, CHUNK_SIZE } from "../types.js";
+import { renderFrame, hideCursor } from "../render.js";
+import { updateChunks, getBiome, getBuildingName } from "../world/chunk.js";
+import { movePlayer } from "../player/movement.js";
+import { grantXp } from "../player/leveling.js";
+import { createNetClient, type NetClient } from "../net/client.js";
+import { startTypingGame } from "../minigames/typing.js";
+
+let tickInterval: ReturnType<typeof setInterval> | null = null;
+let keyHandler: ((key: string) => void) | null = null;
+let gameState: GameState | null = null;
+let netClient: NetClient | null = null;
+let activeMinigame: { stop: () => void } | null = null;
+let currentCtx: SceneContext | null = null;
+let exploredTiles = new Set<string>();
+let lastMoveDirection = { dx: 0, dy: 0 };
+
+const TICK_MS = 50; // 20 FPS
+const PROXIMITY_RADIUS = 30;
+
+export function enter(ctx: SceneContext, data?: unknown): void {
+  const playerName = (data as { name?: string })?.name ?? `player_${Math.random().toString(36).slice(2, 6)}`;
+  const worldSeed = 12345; // Shared seed for all players
+
+  // Create player - spawn inside a building at chunk (1,1)
+  // Building chunk (1,1) world coords: x=[64,127] y=[64,127]
+  // Local (30,30) = world (94,94) - deep inside building, likely in a room
+  const player: PlayerState = {
+    id: crypto.randomUUID(),
+    name: playerName,
+    glyph: "@",
+    color: "\x1b[36m",
+    worldX: 94,
+    worldY: 94,
+    z: 0,
+    level: 1,
+    xp: 0,
+    hp: 100,
+    maxHp: 100,
+    title: "Intern",
+    status: "walking",
+  };
+
+  gameState = {
+    player,
+    remotePlayers: new Map(),
+    camera: { x: 0, y: 0 },
+    chunks: new Map(),
+    chatLog: [],
+    bubbles: [],
+    inputMode: "move" as InputMode,
+    chatInput: "",
+    tick: 0,
+    showMinimap: true,
+    worldSeed,
+  };
+
+  // Generate initial chunks
+  updateChunks(gameState.chunks, worldSeed, player.worldX, player.worldY, player.z, VIEWPORT_W, VIEWPORT_H);
+
+  // Find walkable spawn
+  ensureWalkableSpawn(gameState);
+
+  // Update camera
+  updateCamera(gameState);
+
+  // System welcome message
+  addSystemMessage(gameState, `Welcome to BS-BBS, ${playerName}! Use WASD to move, Tab to chat.`);
+
+  // Store context
+  currentCtx = ctx;
+
+  // Connect to server
+  connectToServer(gameState);
+
+  // Input handler
+  keyHandler = (key: string) => handleInput(ctx, key);
+  ctx.stdin.on("data", keyHandler);
+
+  // Start game loop
+  tickInterval = setInterval(() => tick(ctx), TICK_MS);
+}
+
+export function exit(ctx: SceneContext): void {
+  if (tickInterval) {
+    clearInterval(tickInterval);
+    tickInterval = null;
+  }
+  if (keyHandler) {
+    ctx.stdin.removeListener("data", keyHandler);
+    keyHandler = null;
+  }
+  if (netClient) {
+    netClient.close();
+    netClient = null;
+  }
+  gameState = null;
+  exploredTiles = new Set();
+}
+
+// ─── Game loop ────────────────────────────────────────────────────────────────
+
+function tick(ctx: SceneContext): void {
+  if (!gameState) return;
+
+  gameState.tick++;
+
+  // Expire old bubbles
+  gameState.bubbles = gameState.bubbles.filter(
+    b => gameState!.tick - b.createdTick < b.duration + 20
+  );
+
+  // Render
+  const frame = renderFrame(gameState);
+  ctx.writeFrame(frame);
+}
+
+// ─── Input handling ───────────────────────────────────────────────────────────
+
+function handleInput(ctx: SceneContext, key: string): void {
+  if (!gameState) return;
+
+  if (gameState.inputMode === "chat") {
+    handleChatInput(ctx, key);
+    return;
+  }
+
+  handleMoveInput(ctx, key);
+}
+
+function handleMoveInput(ctx: SceneContext, key: string): void {
+  if (!gameState) return;
+
+  let dx = 0, dy = 0;
+
+  switch (key) {
+    // WASD
+    case "w": case "W": dy = -1; break;
+    case "s": case "S": dy = 1; break;
+    case "a": case "A": dx = -1; break;
+    case "d": case "D": dx = 1; break;
+    // Arrow keys (ANSI escape sequences)
+    case "\x1b[A": dy = -1; break;
+    case "\x1b[B": dy = 1; break;
+    case "\x1b[D": dx = -1; break;
+    case "\x1b[C": dx = 1; break;
+    // Tab: switch to chat mode
+    case "\t":
+      gameState.inputMode = "chat";
+      return;
+    // / : quick chat
+    case "/":
+      gameState.inputMode = "chat";
+      return;
+    // M: toggle minimap
+    case "m": case "M":
+      gameState.showMinimap = !gameState.showMinimap;
+      return;
+    // E: interact
+    case "e": case "E":
+      handleInteract();
+      return;
+    // Escape: back to title
+    case "\x1b":
+      // Only if not followed by [ (arrow key)
+      ctx.navigate("title");
+      return;
+    // < / > for stairs
+    case "<":
+      changeFloor(gameState, -1);
+      return;
+    case ">":
+      changeFloor(gameState, 1);
+      return;
+    default:
+      return;
+  }
+
+  if (dx !== 0 || dy !== 0) {
+    lastMoveDirection = { dx, dy };
+    const moved = movePlayer(gameState, dx, dy);
+    if (moved) {
+      // Update chunks
+      updateChunks(
+        gameState.chunks,
+        gameState.worldSeed,
+        gameState.player.worldX,
+        gameState.player.worldY,
+        gameState.player.z,
+        VIEWPORT_W,
+        VIEWPORT_H,
+      );
+      // Update camera
+      updateCamera(gameState);
+      // Track exploration
+      trackExploration(gameState);
+      // Network sync
+      netClient?.sendMove(gameState.player.worldX, gameState.player.worldY, gameState.player.z);
+    }
+  }
+}
+
+function handleChatInput(_ctx: SceneContext, key: string): void {
+  if (!gameState) return;
+
+  switch (key) {
+    case "\r":
+    case "\n":
+      if (gameState.chatInput.trim()) {
+        sendChatMessage(gameState, gameState.chatInput.trim());
+      }
+      gameState.chatInput = "";
+      gameState.inputMode = "move";
+      break;
+    case "\x1b":
+      gameState.chatInput = "";
+      gameState.inputMode = "move";
+      break;
+    case "\x7f":
+    case "\b":
+      gameState.chatInput = gameState.chatInput.slice(0, -1);
+      break;
+    default:
+      if (key.length === 1 && key.charCodeAt(0) >= 32) {
+        gameState.chatInput += key;
+      }
+      break;
+  }
+}
+
+// ─── Interaction ──────────────────────────────────────────────────────────────
+
+function handleInteract(): void {
+  if (!gameState) return;
+
+  const dirs: Array<{ dx: number; dy: number }> = [
+    { dx: 0, dy: -1 },
+    { dx: 0, dy: 1 },
+    { dx: -1, dy: 0 },
+    { dx: 1, dy: 0 },
+  ];
+
+  if (lastMoveDirection.dx !== 0 || lastMoveDirection.dy !== 0) {
+    dirs.unshift(lastMoveDirection);
+  }
+
+  for (let i = 0; i < dirs.length; i++) {
+    const dir = dirs[i]!;
+    const targetX: number = gameState.player.worldX + dir.dx;
+    const targetY: number = gameState.player.worldY + dir.dy;
+    const chunkX = Math.floor(targetX / CHUNK_SIZE);
+    const chunkY = Math.floor(targetY / CHUNK_SIZE);
+    const chunkKey = `${chunkX},${chunkY},${gameState.player.z}`;
+    const chunk = gameState.chunks.get(chunkKey);
+    if (!chunk) continue;
+
+    const localX = ((targetX % CHUNK_SIZE) + CHUNK_SIZE) % CHUNK_SIZE;
+    const localY = ((targetY % CHUNK_SIZE) + CHUNK_SIZE) % CHUNK_SIZE;
+    const tile = chunk.tiles[localY]?.[localX];
+
+    if (tile?.interactable) {
+      performInteraction(tile.interactType ?? "unknown", targetX, targetY);
+      return;
+    }
+  }
+
+  addSystemMessage(gameState!, "Nothing to interact with here.");
+}
+
+function performInteraction(interactType: string, _wx: number, _wy: number): void {
+  if (!gameState) return;
+
+  switch (interactType) {
+    case "elevator":
+      addSystemMessage(gameState, "Elevator: Press < or > to change floors.");
+      break;
+    case "stairs_up":
+      changeFloor(gameState, 1);
+      break;
+    case "stairs_down":
+      changeFloor(gameState, -1);
+      break;
+    case "computer":
+      launchTypingMinigame();
+      break;
+    case "water_cooler":
+      addSystemMessage(gameState, "The water cooler bubbles. A great place for a chat!");
+      break;
+    case "vending":
+      addSystemMessage(gameState, "The vending machine hums. [Coffee Rush coming soon!]");
+      break;
+    case "coffee":
+      addSystemMessage(gameState, "Fresh coffee! You feel energized.");
+      gameState.player.hp = Math.min(gameState.player.maxHp, gameState.player.hp + 10);
+      break;
+    case "sit":
+      addSystemMessage(gameState, "You take a seat. Comfortable.");
+      break;
+    case "terminal":
+      addSystemMessage(gameState, "Welcome Terminal: BS-BBS v0.1.0 - The office never closes.");
+      break;
+    case "notice_board":
+      addSystemMessage(gameState, "Notice Board: 'Employee of the month: YOU (soon)'");
+      break;
+    case "door":
+      addSystemMessage(gameState, "The door swings open.");
+      break;
+    default:
+      addSystemMessage(gameState, `You interact with the ${interactType}.`);
+      break;
+  }
+}
+
+// ─── Minigames ────────────────────────────────────────────────────────────────
+
+function launchTypingMinigame(): void {
+  if (!gameState || !currentCtx || activeMinigame) return;
+
+  if (tickInterval) {
+    clearInterval(tickInterval);
+    tickInterval = null;
+  }
+
+  if (keyHandler) {
+    currentCtx.stdin.removeListener("data", keyHandler);
+  }
+
+  gameState.player.status = "in_minigame";
+  addSystemMessage(gameState, "Starting Typing Speed Test...");
+
+  activeMinigame = startTypingGame(
+    currentCtx.writeFrame,
+    currentCtx.stdin,
+    (result) => {
+      if (!gameState || !currentCtx) return;
+
+      activeMinigame = null;
+      gameState.player.status = "walking";
+
+      const xpEarned = result.score > 0 ? Math.floor(result.score / 10) + 50 : 10;
+      const levelResult = grantXp(gameState.player, xpEarned);
+      addSystemMessage(gameState, `Typing game over! Score: ${result.score} | WPM: ${result.wpm} | +${xpEarned} XP`);
+      if (levelResult.leveled) {
+        addSystemMessage(gameState, `★ Level up! You are now level ${levelResult.newLevel} - ${gameState.player.title}!`);
+      }
+
+      keyHandler = (key: string) => handleInput(currentCtx!, key);
+      currentCtx.stdin.on("data", keyHandler);
+      tickInterval = setInterval(() => tick(currentCtx!), TICK_MS);
+    },
+  );
+}
+
+// ─── Floor changes ────────────────────────────────────────────────────────────
+
+function changeFloor(state: GameState, delta: number): void {
+  const newZ = state.player.z + delta;
+  if (newZ < 0) {
+    addSystemMessage(state, "You're already on the ground floor.");
+    return;
+  }
+
+  const cx = Math.floor(state.player.worldX / CHUNK_SIZE);
+  const cy = Math.floor(state.player.worldY / CHUNK_SIZE);
+  const biome = getBiome(cx, cy);
+
+  if (biome !== "building") {
+    addSystemMessage(state, "You can only change floors inside buildings.");
+    return;
+  }
+
+  state.player.z = newZ;
+  state.chunks.clear();
+  updateChunks(state.chunks, state.worldSeed, state.player.worldX, state.player.worldY, state.player.z, VIEWPORT_W, VIEWPORT_H);
+
+  const buildingName = getBuildingName(cx, cy);
+  addSystemMessage(state, `${delta > 0 ? "↑" : "↓"} Floor ${newZ + 1} - ${buildingName}`);
+
+  grantXp(state.player, 15);
+  netClient?.sendMove(state.player.worldX, state.player.worldY, state.player.z);
+}
+
+// ─── Camera ───────────────────────────────────────────────────────────────────
+
+function updateCamera(state: GameState): void {
+  state.camera.x = state.player.worldX - Math.floor(VIEWPORT_W / 2);
+  state.camera.y = state.player.worldY - Math.floor(VIEWPORT_H / 2);
+}
+
+// ─── Exploration tracking ─────────────────────────────────────────────────────
+
+function trackExploration(state: GameState): void {
+  const key = `${state.player.worldX},${state.player.worldY},${state.player.z}`;
+  if (!exploredTiles.has(key)) {
+    exploredTiles.add(key);
+    if (exploredTiles.size % 100 === 0) {
+      const result = grantXp(state.player, 10);
+      addSystemMessage(state, `Explored ${exploredTiles.size} tiles! +10 XP`);
+      if (result.leveled) {
+        addSystemMessage(state, `★ Level up! You are now level ${result.newLevel} - ${state.player.title}!`);
+      }
+    }
+  }
+}
+
+// ─── Chat ─────────────────────────────────────────────────────────────────────
+
+function sendChatMessage(state: GameState, text: string): void {
+  const msg: ChatMessage = {
+    id: crypto.randomUUID(),
+    playerId: state.player.id,
+    playerName: state.player.name,
+    text,
+    worldX: state.player.worldX,
+    worldY: state.player.worldY,
+    timestamp: Date.now(),
+    type: "proximity",
+  };
+
+  state.chatLog.push(msg);
+  state.bubbles.push({
+    playerId: state.player.id,
+    playerName: state.player.name,
+    text,
+    worldX: state.player.worldX,
+    worldY: state.player.worldY,
+    createdTick: state.tick,
+    duration: 100,
+  });
+  netClient?.sendChat(text);
+}
+
+function addSystemMessage(state: GameState, text: string): void {
+  state.chatLog.push({
+    id: crypto.randomUUID(),
+    playerId: "system",
+    playerName: "System",
+    text,
+    worldX: 0,
+    worldY: 0,
+    timestamp: Date.now(),
+    type: "system",
+  });
+  if (state.chatLog.length > 200) {
+    state.chatLog = state.chatLog.slice(-100);
+  }
+}
+
+// ─── Network ──────────────────────────────────────────────────────────────────
+
+function connectToServer(state: GameState): void {
+  netClient = createNetClient(state, (msg: ServerMessage) => {
+    handleServerMessage(state, msg);
+  });
+}
+
+function handleServerMessage(state: GameState, msg: ServerMessage): void {
+  switch (msg.type) {
+    case "state":
+      state.remotePlayers.clear();
+      for (const p of msg.players) {
+        if (p.id !== state.player.id) {
+          state.remotePlayers.set(p.id, p);
+        }
+      }
+      if (msg.you) {
+        state.player.id = msg.you;
+      }
+      break;
+    case "player_join":
+      if (msg.player.id !== state.player.id) {
+        state.remotePlayers.set(msg.player.id, msg.player);
+        addSystemMessage(state, `${msg.player.name} connected.`);
+      }
+      break;
+    case "player_left":
+      const leftPlayer = state.remotePlayers.get(msg.id);
+      state.remotePlayers.delete(msg.id);
+      if (leftPlayer) {
+        addSystemMessage(state, `${leftPlayer.name} disconnected.`);
+      }
+      break;
+    case "player_move":
+      const movingPlayer = state.remotePlayers.get(msg.id);
+      if (movingPlayer) {
+        movingPlayer.worldX = msg.worldX;
+        movingPlayer.worldY = msg.worldY;
+        movingPlayer.z = msg.z;
+      }
+      break;
+    case "player_chat": {
+      const dist = Math.hypot(msg.worldX - state.player.worldX, msg.worldY - state.player.worldY);
+      if (dist <= PROXIMITY_RADIUS) {
+        state.chatLog.push({
+          id: crypto.randomUUID(),
+          playerId: msg.id,
+          playerName: msg.name,
+          text: msg.text,
+          worldX: msg.worldX,
+          worldY: msg.worldY,
+          timestamp: Date.now(),
+          type: "proximity",
+        });
+        state.bubbles.push({
+          playerId: msg.id,
+          playerName: msg.name,
+          text: msg.text,
+          worldX: msg.worldX,
+          worldY: msg.worldY,
+          createdTick: state.tick,
+          duration: 100,
+        });
+      }
+      break;
+    }
+    case "pong":
+      break;
+  }
+}
+
+// ─── Spawn ────────────────────────────────────────────────────────────────────
+
+function ensureWalkableSpawn(state: GameState): void {
+  const cx = Math.floor(state.player.worldX / CHUNK_SIZE);
+  const cy = Math.floor(state.player.worldY / CHUNK_SIZE);
+  const key = `${cx},${cy},${state.player.z}`;
+  const chunk = state.chunks.get(key);
+  if (!chunk) return;
+
+  const lx = ((state.player.worldX % CHUNK_SIZE) + CHUNK_SIZE) % CHUNK_SIZE;
+  const ly = ((state.player.worldY % CHUNK_SIZE) + CHUNK_SIZE) % CHUNK_SIZE;
+  const tile = chunk.tiles[ly]?.[lx];
+
+  if (!tile?.walkable) {
+    for (let r = 1; r < 30; r++) {
+      for (let dy = -r; dy <= r; dy++) {
+        for (let dx = -r; dx <= r; dx++) {
+          if (Math.abs(dx) !== r && Math.abs(dy) !== r) continue;
+          const tlx = lx + dx;
+          const tly = ly + dy;
+          if (tlx < 0 || tlx >= CHUNK_SIZE || tly < 0 || tly >= CHUNK_SIZE) continue;
+          const t = chunk.tiles[tly]?.[tlx];
+          if (t?.walkable) {
+            state.player.worldX += dx;
+            state.player.worldY += dy;
+            return;
+          }
+        }
+      }
+    }
+  }
+}
