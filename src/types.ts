@@ -189,10 +189,20 @@ export function computeLayout(cols: number, rows: number): LayoutConfig {
   // Chat gets a proportional share — roughly 15% of available content rows, min 4, max 20
   const contentRows = rows - overhead;
   const chatLines = Math.max(4, Math.min(20, Math.floor(contentRows * 0.15)));
-  const viewportH = contentRows - chatLines;
+  let viewportH = contentRows - chatLines;
+
+  // Keep the viewport visually square-ish.
+  // Characters are ~0.6:1 (width:height), so visual width = viewportW * 0.6.
+  // For a square viewport: viewportH ≈ viewportW * 0.6
+  // We cap height to not exceed the visual width equivalent, plus some margin.
+  const maxSquareH = Math.floor(viewportW * CHAR_ASPECT * 1.1);
+  viewportH = Math.min(viewportH, maxSquareH);
 
   // Clamp viewport to ensure it's positive
   const clampedViewportH = Math.max(10, viewportH);
+
+  // Recalculate chat lines from remaining space (viewport cap may free rows)
+  const actualChatLines = Math.max(chatLines, contentRows - clampedViewportH);
 
   const statusRow = 1;
   const viewportStartRow = 3;
@@ -204,7 +214,7 @@ export function computeLayout(cols: number, rows: number): LayoutConfig {
     rows,
     viewportW,
     viewportH: clampedViewportH,
-    chatLines,
+    chatLines: actualChatLines,
     statusRow,
     viewportStartRow,
     chatStartRow,
