@@ -247,17 +247,16 @@ function placeCorporateOffice(tiles: Tile[][], room: Room, rng: Rng): void {
 }
 
 function placeCreativeOffice(tiles: Tile[][], room: Room, rng: Rng): void {
-  // Drafting tables, easels, art supplies scattered
+  // Art studio stamp in corner
+  if (room.w >= 7 && room.h >= 6) {
+    placeStamp(tiles, room.x + 1, room.y + 1, STAMPS.artStudio);
+  }
+  // Drafting tables with stools
   for (let y = room.y + 2; y < room.y + room.h - 2; y += 3) {
-    for (let x = room.x + 2; x < room.x + room.w - 2; x += 4) {
+    for (let x = room.x + 5; x < room.x + room.w - 2; x += 4) {
       tiles[y]![x] = { ...TILES.draftingTable };
       if (y + 1 < room.y + room.h - 1) tiles[y + 1]![x] = { ...TILES.stool };
     }
-  }
-  // Easels along wall
-  if (room.w > 6) {
-    tiles[room.y + 1]![room.x + 2] = { ...TILES.easel };
-    if (room.x + 4 < room.x + room.w - 1) tiles[room.y + 1]![room.x + 4] = { ...TILES.easel };
   }
   // Art supplies scattered
   for (let i = 0; i < 3; i++) {

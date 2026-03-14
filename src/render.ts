@@ -1,6 +1,7 @@
 import type { GameState, ChatMessage, PlayerState, LayoutConfig } from "./types.js";
 import { CHUNK_SIZE, DEFAULT_LAYOUT } from "./types.js";
 import { getBiome, getBuildingName } from "./world/chunk.js";
+import { getNearbyItems, NEARBY_EMOJI } from "./world/nearby.js";
 
 // ─── ANSI helpers ─────────────────────────────────────────────────────────────
 
@@ -396,14 +397,32 @@ export function renderFrame(state: GameState, layout: LayoutConfig = DEFAULT_LAY
   // ── Input divider ──
   lines.push(`${c.cyan}╠${"═".repeat(COLS - 2)}╣${c.reset}`);
 
-  // ── Input line — subtle, platform-appropriate ──
+  // ── Input line — nearby items or platform hints ──
   let inputLine: string;
   if (state.inputMode === "chat") {
     inputLine = ` ${c.dim}say:${c.reset} ${c.bold}${state.chatInput}${c.reset}█`;
-  } else if (layout.mobile) {
-    inputLine = ` ${c.dim}swipe to walk${c.reset} ${c.dim}·${c.reset} ${c.dim}tap to interact${c.reset}`;
   } else {
-    inputLine = ` ${c.dim}press ${c.reset}/${c.dim} to say something${c.reset}`;
+    const nearby = getNearbyItems(state);
+    if (nearby.length > 0) {
+      const items = nearby.map(item => {
+        const emoji = NEARBY_EMOJI[item.name] ?? item.glyph;
+        const label = item.interactable ? `${c.brightCyan}${item.name}${c.reset}` : `${c.dim}${item.name}${c.reset}`;
+        return `${emoji} ${label}`;
+      }).join(` ${c.dim}·${c.reset} `);
+      const chatHint = layout.mobile ? "" : `${c.dim}/ to chat${c.reset}`;
+      inputLine = ` ${c.dim}near:${c.reset} ${items}`;
+      // Append chat hint on right if it fits
+      const nearbyLen = stripAnsi(inputLine).length;
+      const hintLen = stripAnsi(chatHint).length;
+      if (chatHint && nearbyLen + hintLen + 4 < COLS - 2) {
+        const gap = COLS - 2 - nearbyLen - hintLen - 1;
+        inputLine += " ".repeat(Math.max(1, gap)) + chatHint;
+      }
+    } else if (layout.mobile) {
+      inputLine = ` ${c.dim}swipe to walk${c.reset} ${c.dim}·${c.reset} ${c.dim}tap to interact${c.reset}`;
+    } else {
+      inputLine = ` ${c.dim}press ${c.reset}/${c.dim} to say something${c.reset}`;
+    }
   }
   const inputPad = COLS - 2 - stripAnsi(inputLine).length;
   lines.push(`${c.cyan}║${c.reset}${inputLine}${" ".repeat(Math.max(0, inputPad))}${c.cyan}║${c.reset}`);
