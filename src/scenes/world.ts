@@ -248,6 +248,7 @@ function handleChatInput(_ctx: SceneContext, key: string): void {
       gameState.inputMode = "move";
       clearTypingBubble(gameState, gameState.player.id);
       cancelTypingDebounce();
+      netClient?.sendTyping(""); // clear remote typing bubble
       return;
     case "\x1b":
       gameState.chatInput = "";
