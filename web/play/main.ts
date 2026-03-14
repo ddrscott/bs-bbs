@@ -149,6 +149,78 @@ term.onData((data) => {
   inputEmitter.emit(data);
 });
 
+// ─── Keyboard held-key tracking for diagonal movement ────────────────────────
+
+const heldKeys = new Set<string>();
+const MOVE_KEYS = new Set(["w", "a", "s", "d", "arrowup", "arrowdown", "arrowleft", "arrowright"]);
+const MOVE_TICK_MS = 100; // movement repeat rate
+let moveTickTimer: ReturnType<typeof setInterval> | null = null;
+
+function heldDirection(): { dx: number; dy: number } {
+  let dx = 0, dy = 0;
+  if (heldKeys.has("w") || heldKeys.has("arrowup")) dy -= 1;
+  if (heldKeys.has("s") || heldKeys.has("arrowdown")) dy += 1;
+  if (heldKeys.has("a") || heldKeys.has("arrowleft")) dx -= 1;
+  if (heldKeys.has("d") || heldKeys.has("arrowright")) dx += 1;
+  return { dx, dy };
+}
+
+function emitMovement(): void {
+  const { dx, dy } = heldDirection();
+  if (dx === 0 && dy === 0) return;
+  // Encode as a special key string the world scene can parse
+  // Diagonal keys: q=up-left, x=up-right, z=down-left, c=down-right
+  if (dx === -1 && dy === -1) { inputEmitter.emit("q"); return; }
+  if (dx === 1 && dy === -1) { inputEmitter.emit("x"); return; }
+  if (dx === -1 && dy === 1) { inputEmitter.emit("z"); return; }
+  if (dx === 1 && dy === 1) { inputEmitter.emit("c"); return; }
+  // Cardinal
+  if (dy === -1) { inputEmitter.emit("\x1b[A"); return; }
+  if (dy === 1) { inputEmitter.emit("\x1b[B"); return; }
+  if (dx === -1) { inputEmitter.emit("\x1b[D"); return; }
+  if (dx === 1) { inputEmitter.emit("\x1b[C"); return; }
+}
+
+function startMoveLoop(): void {
+  if (moveTickTimer) return;
+  emitMovement(); // immediate first step
+  moveTickTimer = setInterval(emitMovement, MOVE_TICK_MS);
+}
+
+function stopMoveLoop(): void {
+  if (moveTickTimer) {
+    clearInterval(moveTickTimer);
+    moveTickTimer = null;
+  }
+}
+
+document.addEventListener("keydown", (e) => {
+  const key = e.key.toLowerCase();
+  if (!MOVE_KEYS.has(key)) return;
+  if (heldKeys.has(key)) return; // already tracked
+
+  heldKeys.add(key);
+  // Suppress xterm.js handling for movement keys — we handle them via the held-key loop
+  e.preventDefault();
+  e.stopPropagation();
+  startMoveLoop();
+}, true); // capture phase to intercept before xterm
+
+document.addEventListener("keyup", (e) => {
+  const key = e.key.toLowerCase();
+  if (!MOVE_KEYS.has(key)) return;
+  heldKeys.delete(key);
+  if (heldKeys.size === 0 || !Array.from(heldKeys).some(k => MOVE_KEYS.has(k))) {
+    stopMoveLoop();
+  }
+});
+
+// Clear held keys on blur (user switches tabs/windows)
+window.addEventListener("blur", () => {
+  heldKeys.clear();
+  stopMoveLoop();
+});
+
 // ─── Touch controls (mobile) ─────────────────────────────────────────────────
 
 function initTouch(): void {
