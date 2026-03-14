@@ -8,5 +8,7 @@
 - [x] Inline player avatars: render as `@name` on the same tile row instead of floating name above, saving vertical space
 - [x] Office biomes: multi-layered noise for varied office sizes, layouts, and furnishings so every office feels unique and explorable ([detail](work-queue/office-biomes.md))
 - [x] Mobile support: touch gestures (swipe/tap/pinch) over responsive ASCII, making BBS usable as a Discord replacement on phones ([detail](work-queue/mobile-support.md))
+- [ ] Fix minimap: show building boundaries instead of sporadic dots ([detail](work-queue/minimap-buildings.md))
+- [x] Non-rectangular buildings: multi-chunk building footprints (L, T, U shapes) AND irregular interior rooms (merged rooms, alcoves, columns, curved walls) for ultimate city variety ([detail](work-queue/non-rectangular-buildings.md))
 - [x] ASCII art paintings in the world: fetch from CDN, place in buildings and outdoors, easy to add new art without redeploy ([detail](work-queue/ascii-art-paintings.md))
 - [x] Responsive terminal layout: compute cols/rows from readable font size, keep main viewport square ([detail](work-queue/responsive-layout.md))

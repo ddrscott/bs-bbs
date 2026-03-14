@@ -4,6 +4,7 @@ import { TILES } from "./tiles.js";
 import { Rng, hashCoords } from "./seed.js";
 import { placeArtInBuilding, getArtPool } from "./art.js";
 import { placeStamp, STAMPS } from "./stamps.js";
+import type { BuildingGroup } from "./chunk.js";
 
 // ─── BSP Tree ─────────────────────────────────────────────────────────────────
 
@@ -535,9 +536,181 @@ function applyThemedFloor(tiles: Tile[][], room: Room, theme: FurnishingTheme): 
   }
 }
 
+// ─── Irregular room shapes ──────────────────────────────────────────────────
+
+/**
+ * Merge adjacent BSP leaves to create L-shaped and other irregular rooms.
+ * Randomly selects pairs of adjacent leaves and merges them ~30% of the time.
+ */
+function mergeAdjacentLeaves(rng: Rng, leaves: BSPNode[]): BSPNode[][] {
+  const groups: BSPNode[][] = leaves.map(l => [l]);
+  const merged = new Set<number>();
+
+  for (let i = 0; i < leaves.length; i++) {
+    if (merged.has(i)) continue;
+
+    for (let j = i + 1; j < leaves.length; j++) {
+      if (merged.has(j)) continue;
+
+      const a = leaves[i]!;
+      const b = leaves[j]!;
+
+      // Check adjacency: they share an edge
+      const adjacent =
+        // Horizontally adjacent (share a vertical edge)
+        (a.x + a.w === b.x && a.y < b.y + b.h && b.y < a.y + a.h) ||
+        (b.x + b.w === a.x && a.y < b.y + b.h && b.y < a.y + a.h) ||
+        // Vertically adjacent (share a horizontal edge)
+        (a.y + a.h === b.y && a.x < b.x + b.w && b.x < a.x + a.w) ||
+        (b.y + b.h === a.y && a.x < b.x + b.w && b.x < a.x + a.w);
+
+      if (adjacent && rng.chance(0.25)) {
+        // Merge j into i's group
+        const groupI = groups.findIndex(g => g.includes(a));
+        const groupJ = groups.findIndex(g => g.includes(b));
+        if (groupI !== groupJ && groupI >= 0 && groupJ >= 0) {
+          // Only merge if the result would be at most 3 leaves (keep it manageable)
+          if (groups[groupI]!.length + groups[groupJ]!.length <= 3) {
+            groups[groupI]!.push(...groups[groupJ]!);
+            groups.splice(groupJ, 1);
+            merged.add(j);
+          }
+        }
+        break; // Only merge once per leaf
+      }
+    }
+  }
+
+  return groups;
+}
+
+/**
+ * Carve alcoves into room walls for visual variety.
+ * An alcove is a small indentation (2-3 tiles deep, 3-5 tiles wide) cut into a wall.
+ */
+function carveAlcoves(tiles: Tile[][], room: Room, rng: Rng): void {
+  if (room.w < 10 || room.h < 10) return; // Too small for alcoves
+
+  const alcoveCount = rng.int(0, 2);
+  const sides = rng.shuffle(["top", "bottom", "left", "right"]);
+
+  for (let a = 0; a < alcoveCount && a < sides.length; a++) {
+    const side = sides[a]!;
+    const alcoveW = rng.int(3, Math.min(5, Math.floor(room.w / 3)));
+    const alcoveH = rng.int(2, 3);
+
+    switch (side) {
+      case "top": {
+        const ax = room.x + rng.int(2, room.w - alcoveW - 2);
+        const ay = room.y;
+        // Carve upward into the wall
+        for (let y = ay; y > ay - alcoveH && y > 0; y--) {
+          for (let x = ax; x < ax + alcoveW && x < CHUNK_SIZE - 1; x++) {
+            tiles[y]![x] = { ...TILES.floor };
+          }
+        }
+        // Add alcove walls on the sides
+        const topY = Math.max(1, ay - alcoveH);
+        for (let x = ax; x < ax + alcoveW && x < CHUNK_SIZE - 1; x++) {
+          tiles[topY]![x] = { ...TILES.wallH };
+        }
+        for (let y = topY; y <= ay; y++) {
+          if (ax > 0) tiles[y]![ax - 1] = { ...TILES.wallV };
+          if (ax + alcoveW < CHUNK_SIZE) tiles[y]![ax + alcoveW] = { ...TILES.wallV };
+        }
+        break;
+      }
+      case "bottom": {
+        const ax = room.x + rng.int(2, room.w - alcoveW - 2);
+        const ay = room.y + room.h - 1;
+        for (let y = ay; y < ay + alcoveH && y < CHUNK_SIZE - 1; y++) {
+          for (let x = ax; x < ax + alcoveW && x < CHUNK_SIZE - 1; x++) {
+            tiles[y]![x] = { ...TILES.floor };
+          }
+        }
+        const botY = Math.min(CHUNK_SIZE - 2, ay + alcoveH - 1);
+        for (let x = ax; x < ax + alcoveW && x < CHUNK_SIZE - 1; x++) {
+          tiles[botY]![x] = { ...TILES.wallH };
+        }
+        for (let y = ay; y <= botY; y++) {
+          if (ax > 0) tiles[y]![ax - 1] = { ...TILES.wallV };
+          if (ax + alcoveW < CHUNK_SIZE) tiles[y]![ax + alcoveW] = { ...TILES.wallV };
+        }
+        break;
+      }
+      case "left": {
+        const ax = room.x;
+        const ay = room.y + rng.int(2, room.h - alcoveW - 2);
+        for (let x = ax; x > ax - alcoveH && x > 0; x--) {
+          for (let y = ay; y < ay + alcoveW && y < CHUNK_SIZE - 1; y++) {
+            tiles[y]![x] = { ...TILES.floor };
+          }
+        }
+        const leftX = Math.max(1, ax - alcoveH);
+        for (let y = ay; y < ay + alcoveW && y < CHUNK_SIZE - 1; y++) {
+          tiles[y]![leftX] = { ...TILES.wallV };
+        }
+        for (let x = leftX; x <= ax; x++) {
+          if (ay > 0) tiles[ay - 1]![x] = { ...TILES.wallH };
+          if (ay + alcoveW < CHUNK_SIZE) tiles[ay + alcoveW]![x] = { ...TILES.wallH };
+        }
+        break;
+      }
+      case "right": {
+        const ax = room.x + room.w - 1;
+        const ay = room.y + rng.int(2, room.h - alcoveW - 2);
+        for (let x = ax; x < ax + alcoveH && x < CHUNK_SIZE - 1; x++) {
+          for (let y = ay; y < ay + alcoveW && y < CHUNK_SIZE - 1; y++) {
+            tiles[y]![x] = { ...TILES.floor };
+          }
+        }
+        const rightX = Math.min(CHUNK_SIZE - 2, ax + alcoveH - 1);
+        for (let y = ay; y < ay + alcoveW && y < CHUNK_SIZE - 1; y++) {
+          tiles[y]![rightX] = { ...TILES.wallV };
+        }
+        for (let x = ax; x <= rightX; x++) {
+          if (ay > 0) tiles[ay - 1]![x] = { ...TILES.wallH };
+          if (ay + alcoveW < CHUNK_SIZE) tiles[ay + alcoveW]![x] = { ...TILES.wallH };
+        }
+        break;
+      }
+    }
+  }
+}
+
+/**
+ * Place a column grid in an open-plan room for visual texture.
+ * Columns are placed in a regular grid pattern with wider spacing.
+ */
+function placeColumnGrid(tiles: Tile[][], room: Room, _rng: Rng): void {
+  if (room.w < 12 || room.h < 8) return;
+
+  const colSpacingX = 6;
+  const colSpacingY = 4;
+
+  for (let y = room.y + 3; y < room.y + room.h - 2; y += colSpacingY) {
+    for (let x = room.x + 3; x < room.x + room.w - 2; x += colSpacingX) {
+      const tile = tiles[y]![x]!;
+      if (tile.walkable && !tile.interactable) {
+        tiles[y]![x] = {
+          glyph: "○",
+          fg: "\x1b[37m",
+          bg: "",
+          walkable: false,
+          interactable: false,
+          name: "column",
+        };
+      }
+    }
+  }
+}
+
 // ─── Generate building floor ──────────────────────────────────────────────────
 
-export function generateBuildingFloor(seed: number): { tiles: Tile[][]; rooms: Room[] } {
+export function generateBuildingFloor(
+  seed: number,
+  group?: BuildingGroup,
+): { tiles: Tile[][]; rooms: Room[] } {
   const rng = new Rng(seed);
   const biome = deriveOfficeBiome(seed);
   const bspParams = getBSPParams(biome.size);
@@ -572,11 +745,41 @@ export function generateBuildingFloor(seed: number): { tiles: Tile[][]; rooms: R
   for (const offset of entranceOffsets) {
     const pos = mid + offset;
     if (pos > 0 && pos < CHUNK_SIZE - 1) {
-      tiles[0]![pos] = { ...TILES.doorOpen };              // top wall
-      tiles[CHUNK_SIZE - 1]![pos] = { ...TILES.doorOpen };  // bottom wall
-      tiles[pos]![0] = { ...TILES.doorOpen };               // left wall
-      tiles[pos]![CHUNK_SIZE - 1] = { ...TILES.doorOpen };  // right wall
+      // Only place doors on external walls (not open to adjacent group chunks)
+      if (!group?.openTop) tiles[0]![pos] = { ...TILES.doorOpen };
+      if (!group?.openBottom) tiles[CHUNK_SIZE - 1]![pos] = { ...TILES.doorOpen };
+      if (!group?.openLeft) tiles[pos]![0] = { ...TILES.doorOpen };
+      if (!group?.openRight) tiles[pos]![CHUNK_SIZE - 1] = { ...TILES.doorOpen };
     }
+  }
+
+  // Open internal walls for multi-chunk buildings
+  if (group) {
+    if (group.openTop) {
+      for (let x = 1; x < CHUNK_SIZE - 1; x++) {
+        tiles[0]![x] = { ...TILES.floor };
+      }
+    }
+    if (group.openBottom) {
+      for (let x = 1; x < CHUNK_SIZE - 1; x++) {
+        tiles[CHUNK_SIZE - 1]![x] = { ...TILES.floor };
+      }
+    }
+    if (group.openLeft) {
+      for (let y = 1; y < CHUNK_SIZE - 1; y++) {
+        tiles[y]![0] = { ...TILES.floor };
+      }
+    }
+    if (group.openRight) {
+      for (let y = 1; y < CHUNK_SIZE - 1; y++) {
+        tiles[y]![CHUNK_SIZE - 1] = { ...TILES.floor };
+      }
+    }
+    // Fix corners for partially open walls
+    if (group.openTop || group.openLeft) tiles[0]![0] = group.openTop && group.openLeft ? { ...TILES.floor } : group.openTop ? { ...TILES.wallV } : { ...TILES.wallH };
+    if (group.openTop || group.openRight) tiles[0]![CHUNK_SIZE - 1] = group.openTop && group.openRight ? { ...TILES.floor } : group.openTop ? { ...TILES.wallV } : { ...TILES.wallH };
+    if (group.openBottom || group.openLeft) tiles[CHUNK_SIZE - 1]![0] = group.openBottom && group.openLeft ? { ...TILES.floor } : group.openBottom ? { ...TILES.wallV } : { ...TILES.wallH };
+    if (group.openBottom || group.openRight) tiles[CHUNK_SIZE - 1]![CHUNK_SIZE - 1] = group.openBottom && group.openRight ? { ...TILES.floor } : group.openBottom ? { ...TILES.wallV } : { ...TILES.wallH };
   }
 
   // BSP split interior — depth and min size vary by biome size
@@ -584,73 +787,73 @@ export function generateBuildingFloor(seed: number): { tiles: Tile[][]; rooms: R
   splitBSP(rng, root, bspParams.depth, bspParams.minSize);
 
   const leaves = collectLeaves(root);
+
+  // Merge some adjacent leaves into irregular room groups (~25% chance per pair)
+  const roomGroups = mergeAdjacentLeaves(rng, leaves);
+
   const rooms: Room[] = [];
+  let roomIndex = 0;
 
-  leaves.forEach((leaf, i) => {
-    // Shrink leaf to room with 1-tile margin
-    const rx = leaf.x + 1;
-    const ry = leaf.y + 1;
-    const rw = leaf.w - 2;
-    const rh = leaf.h - 2;
-    if (rw < 4 || rh < 4) return;
+  for (const leafGroup of roomGroups) {
+    if (leafGroup.length === 1) {
+      // Standard single-leaf room
+      const leaf = leafGroup[0]!;
+      const rx = leaf.x + 1;
+      const ry = leaf.y + 1;
+      const rw = leaf.w - 2;
+      const rh = leaf.h - 2;
+      if (rw < 4 || rh < 4) { roomIndex++; continue; }
 
-    const roomType = assignRoomType(rng, i, leaves.length, biome.layout);
-    const room: Room = { x: rx, y: ry, w: rw, h: rh, type: roomType };
-    rooms.push(room);
+      const roomType = assignRoomType(rng, roomIndex, roomGroups.length, biome.layout);
+      const room: Room = { x: rx, y: ry, w: rw, h: rh, type: roomType };
+      rooms.push(room);
 
-    // Draw room walls
-    for (let x = rx; x < rx + rw; x++) {
-      tiles[ry]![x] = { ...TILES.wallH };
-      tiles[ry + rh - 1]![x] = { ...TILES.wallH };
-    }
-    for (let y = ry; y < ry + rh; y++) {
-      tiles[y]![rx] = { ...TILES.wallV };
-      tiles[y]![rx + rw - 1] = { ...TILES.wallV };
-    }
-    tiles[ry]![rx] = { ...TILES.wallTL };
-    tiles[ry]![rx + rw - 1] = { ...TILES.wallTR };
-    tiles[ry + rh - 1]![rx] = { ...TILES.wallBL };
-    tiles[ry + rh - 1]![rx + rw - 1] = { ...TILES.wallBR };
+      drawRoom(tiles, room, rng);
+      furnishRoom(tiles, room, rng, biome.theme);
 
-    // Fill room interior with floor
-    for (let y = ry + 1; y < ry + rh - 1; y++) {
-      for (let x = rx + 1; x < rx + rw - 1; x++) {
-        tiles[y]![x] = { ...TILES.floor };
+      // Occasionally add alcoves to larger rooms
+      if (rng.chance(0.2) && rw >= 10 && rh >= 10) {
+        carveAlcoves(tiles, room, rng);
+      }
+    } else {
+      // Merged rooms: draw each leaf as a room, then remove the shared wall between them
+      const mergedRooms: Room[] = [];
+      const roomType = assignRoomType(rng, roomIndex, roomGroups.length, biome.layout);
+
+      for (const leaf of leafGroup) {
+        const rx = leaf.x + 1;
+        const ry = leaf.y + 1;
+        const rw = leaf.w - 2;
+        const rh = leaf.h - 2;
+        if (rw < 4 || rh < 4) continue;
+
+        const room: Room = { x: rx, y: ry, w: rw, h: rh, type: roomType };
+        mergedRooms.push(room);
+        rooms.push(room);
+        drawRoom(tiles, room, rng);
+      }
+
+      // Remove shared walls between merged rooms to create open L/T shapes
+      for (let i = 0; i < mergedRooms.length; i++) {
+        for (let j = i + 1; j < mergedRooms.length; j++) {
+          removeSharedWall(tiles, mergedRooms[i]!, mergedRooms[j]!);
+        }
+      }
+
+      // Furnish all merged rooms with same theme
+      for (const room of mergedRooms) {
+        furnishRoom(tiles, room, rng, biome.theme);
+      }
+
+      // Open-plan rooms get column grids
+      if (biome.layout === "open_plan" && rng.chance(0.4)) {
+        for (const room of mergedRooms) {
+          placeColumnGrid(tiles, room, rng);
+        }
       }
     }
-
-    // Place doors on each wall (1-2 per room)
-    const doorCount = rng.int(1, 2);
-    const sides = rng.shuffle(["top", "bottom", "left", "right"]);
-    for (let d = 0; d < doorCount; d++) {
-      const side = sides[d]!;
-      let dx: number, dy: number;
-      switch (side) {
-        case "top":
-          dx = rx + rng.int(2, rw - 3);
-          dy = ry;
-          break;
-        case "bottom":
-          dx = rx + rng.int(2, rw - 3);
-          dy = ry + rh - 1;
-          break;
-        case "left":
-          dx = rx;
-          dy = ry + rng.int(2, rh - 3);
-          break;
-        case "right":
-          dx = rx + rw - 1;
-          dy = ry + rng.int(2, rh - 3);
-          break;
-        default:
-          continue;
-      }
-      tiles[dy]![dx] = { ...TILES.doorClosed };
-    }
-
-    // Furnish the room with theme
-    furnishRoom(tiles, room, rng, biome.theme);
-  });
+    roomIndex++;
+  }
 
   // ── Carve central corridors connecting all entrances ──
   const corridorMid = Math.floor(CHUNK_SIZE / 2);
@@ -715,4 +918,124 @@ export function generateBuildingFloor(seed: number): { tiles: Tile[][]; rooms: R
   placeArtInBuilding(tiles, rooms, rng, getArtPool());
 
   return { tiles, rooms };
+}
+
+// ─── Room drawing helpers ───────────────────────────────────────────────────
+
+function drawRoom(tiles: Tile[][], room: Room, rng: Rng): void {
+  const { x: rx, y: ry, w: rw, h: rh } = room;
+
+  // Draw room walls
+  for (let x = rx; x < rx + rw; x++) {
+    tiles[ry]![x] = { ...TILES.wallH };
+    tiles[ry + rh - 1]![x] = { ...TILES.wallH };
+  }
+  for (let y = ry; y < ry + rh; y++) {
+    tiles[y]![rx] = { ...TILES.wallV };
+    tiles[y]![rx + rw - 1] = { ...TILES.wallV };
+  }
+  tiles[ry]![rx] = { ...TILES.wallTL };
+  tiles[ry]![rx + rw - 1] = { ...TILES.wallTR };
+  tiles[ry + rh - 1]![rx] = { ...TILES.wallBL };
+  tiles[ry + rh - 1]![rx + rw - 1] = { ...TILES.wallBR };
+
+  // Fill room interior with floor
+  for (let y = ry + 1; y < ry + rh - 1; y++) {
+    for (let x = rx + 1; x < rx + rw - 1; x++) {
+      tiles[y]![x] = { ...TILES.floor };
+    }
+  }
+
+  // Place doors on each wall (1-2 per room)
+  const doorCount = rng.int(1, 2);
+  const sides = rng.shuffle(["top", "bottom", "left", "right"]);
+  for (let d = 0; d < doorCount; d++) {
+    const side = sides[d]!;
+    let dx: number, dy: number;
+    switch (side) {
+      case "top":
+        dx = rx + rng.int(2, rw - 3);
+        dy = ry;
+        break;
+      case "bottom":
+        dx = rx + rng.int(2, rw - 3);
+        dy = ry + rh - 1;
+        break;
+      case "left":
+        dx = rx;
+        dy = ry + rng.int(2, rh - 3);
+        break;
+      case "right":
+        dx = rx + rw - 1;
+        dy = ry + rng.int(2, rh - 3);
+        break;
+      default:
+        continue;
+    }
+    tiles[dy]![dx] = { ...TILES.doorClosed };
+  }
+}
+
+/**
+ * Remove the shared wall between two adjacent rooms to create an open L/T-shaped space.
+ * Finds the overlapping wall segment and replaces it with floor tiles.
+ */
+function removeSharedWall(tiles: Tile[][], a: Room, b: Room): void {
+  // Check for horizontal shared wall (a above b or vice versa)
+  if (a.y + a.h - 1 >= b.y - 1 && a.y + a.h - 1 <= b.y + 1) {
+    // a's bottom wall meets b's top wall
+    const overlapStart = Math.max(a.x + 1, b.x + 1);
+    const overlapEnd = Math.min(a.x + a.w - 1, b.x + b.w - 1);
+    if (overlapEnd > overlapStart) {
+      const wallY = a.y + a.h - 1;
+      for (let x = overlapStart; x < overlapEnd; x++) {
+        tiles[wallY]![x] = { ...TILES.floor };
+        // Also clear the adjacent row if it's a wall
+        if (wallY + 1 < CHUNK_SIZE && !tiles[wallY + 1]![x]!.walkable && wallY + 1 === b.y) {
+          tiles[wallY + 1]![x] = { ...TILES.floor };
+        }
+      }
+    }
+  }
+  if (b.y + b.h - 1 >= a.y - 1 && b.y + b.h - 1 <= a.y + 1) {
+    const overlapStart = Math.max(a.x + 1, b.x + 1);
+    const overlapEnd = Math.min(a.x + a.w - 1, b.x + b.w - 1);
+    if (overlapEnd > overlapStart) {
+      const wallY = b.y + b.h - 1;
+      for (let x = overlapStart; x < overlapEnd; x++) {
+        tiles[wallY]![x] = { ...TILES.floor };
+        if (wallY + 1 < CHUNK_SIZE && !tiles[wallY + 1]![x]!.walkable && wallY + 1 === a.y) {
+          tiles[wallY + 1]![x] = { ...TILES.floor };
+        }
+      }
+    }
+  }
+
+  // Check for vertical shared wall (a left of b or vice versa)
+  if (a.x + a.w - 1 >= b.x - 1 && a.x + a.w - 1 <= b.x + 1) {
+    const overlapStart = Math.max(a.y + 1, b.y + 1);
+    const overlapEnd = Math.min(a.y + a.h - 1, b.y + b.h - 1);
+    if (overlapEnd > overlapStart) {
+      const wallX = a.x + a.w - 1;
+      for (let y = overlapStart; y < overlapEnd; y++) {
+        tiles[y]![wallX] = { ...TILES.floor };
+        if (wallX + 1 < CHUNK_SIZE && !tiles[y]![wallX + 1]!.walkable && wallX + 1 === b.x) {
+          tiles[y]![wallX + 1] = { ...TILES.floor };
+        }
+      }
+    }
+  }
+  if (b.x + b.w - 1 >= a.x - 1 && b.x + b.w - 1 <= a.x + 1) {
+    const overlapStart = Math.max(a.y + 1, b.y + 1);
+    const overlapEnd = Math.min(a.y + a.h - 1, b.y + b.h - 1);
+    if (overlapEnd > overlapStart) {
+      const wallX = b.x + b.w - 1;
+      for (let y = overlapStart; y < overlapEnd; y++) {
+        tiles[y]![wallX] = { ...TILES.floor };
+        if (wallX + 1 < CHUNK_SIZE && !tiles[y]![wallX + 1]!.walkable && wallX + 1 === a.x) {
+          tiles[y]![wallX + 1] = { ...TILES.floor };
+        }
+      }
+    }
+  }
 }
