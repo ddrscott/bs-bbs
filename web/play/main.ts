@@ -265,7 +265,15 @@ function initTouch(): void {
       handleResize();
     },
     onTap(screenX: number, screenY: number): boolean {
-      if (!isMobile || currentSceneName !== "world") return false;
+      if (!isMobile) return false;
+
+      // Name scene: tap anywhere focuses terminal to show keyboard
+      if (currentSceneName === "name") {
+        term.focus();
+        return true;
+      }
+
+      if (currentSceneName !== "world") return false;
 
       const cell = screenToTermCell(screenX, screenY);
       if (!cell) return false;
