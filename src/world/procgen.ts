@@ -25,83 +25,126 @@ export function generateSmallBuilding(seed: number): Tile[][] {
   const rng = new Rng(seed);
   const theme = deriveBuildingTheme(seed);
 
-  const tiles: Tile[][] = [];
-  for (let y = 0; y < PLOT_H; y++) {
-    const row: Tile[] = [];
-    for (let x = 0; x < PLOT_W; x++) {
-      row.push({ ...TILES.floor });
+  // Vary building footprint within the plot
+  // ~30% full-plot, ~40% medium, ~30% small
+  const sizeRoll = rng.next();
+  let bw: number, bh: number, bx: number, by: number;
+
+  if (sizeRoll < 0.3) {
+    // Full plot
+    bw = PLOT_W; bh = PLOT_H; bx = 0; by = 0;
+  } else if (sizeRoll < 0.7) {
+    // Medium: shave 1-3 off width and/or height
+    bw = rng.int(8, PLOT_W - 1);
+    bh = rng.int(7, PLOT_H - 1);
+    // Anchor to top-left corner (street-facing) with small random offset
+    bx = rng.int(0, PLOT_W - bw);
+    by = rng.int(0, PLOT_H - bh);
+  } else {
+    // Small: compact building
+    bw = rng.int(6, 8);
+    bh = rng.int(5, 7);
+    bx = rng.int(0, PLOT_W - bw);
+    by = rng.int(0, PLOT_H - bh);
+  }
+
+  // Fill plot with sidewalk (exterior), then building floor inside footprint
+  const tiles = fillPlot(TILES.sidewalk);
+  for (let y = by; y < by + bh; y++) {
+    for (let x = bx; x < bx + bw; x++) {
+      tiles[y]![x] = { ...TILES.floor };
     }
-    tiles.push(row);
   }
 
-  // Outer walls
-  for (let x = 0; x < PLOT_W; x++) {
-    tiles[0]![x] = { ...TILES.wallH };
-    tiles[PLOT_H - 1]![x] = { ...TILES.wallH };
-  }
-  for (let y = 0; y < PLOT_H; y++) {
-    tiles[y]![0] = { ...TILES.wallV };
-    tiles[y]![PLOT_W - 1] = { ...TILES.wallV };
-  }
-  tiles[0]![0] = { ...TILES.wallTL };
-  tiles[0]![PLOT_W - 1] = { ...TILES.wallTR };
-  tiles[PLOT_H - 1]![0] = { ...TILES.wallBL };
-  tiles[PLOT_H - 1]![PLOT_W - 1] = { ...TILES.wallBR };
+  // Outer walls of the building footprint
+  drawBox(tiles, bx, by, bx + bw - 1, by + bh - 1);
 
-  // Doors facing streets (top and left walls)
-  const doorX = Math.floor(PLOT_W / 2);
-  const doorY = Math.floor(PLOT_H / 2);
-  tiles[0]![doorX] = { ...TILES.doorOpen };
-  tiles[doorY]![0] = { ...TILES.doorOpen };
+  // Doors — always place on top and left edges of building if they're accessible
+  const doorBx = bx + Math.floor(bw / 2);
+  const doorBy = by + Math.floor(bh / 2);
+  setTile(tiles, doorBx, by, TILES.doorOpen);
+  setTile(tiles, bx, doorBy, TILES.doorOpen);
 
-  // Optional extra doors on other walls
-  if (rng.chance(0.3)) tiles[PLOT_H - 1]![doorX] = { ...TILES.doorOpen };
-  if (rng.chance(0.3)) tiles[doorY]![PLOT_W - 1] = { ...TILES.doorOpen };
+  // Extra doors on bottom/right walls
+  if (rng.chance(0.3)) setTile(tiles, doorBx, by + bh - 1, TILES.doorOpen);
+  if (rng.chance(0.3)) setTile(tiles, bx + bw - 1, doorBy, TILES.doorOpen);
 
-  // Apply themed floor
-  applyThemedFloor(tiles, theme);
+  // Apply themed floor inside building
+  applyThemedFloor(tiles, theme, bx, by, bx + bw, by + bh);
 
-  // Interior dimensions
-  const interior = { x: 1, y: 1, w: PLOT_W - 2, h: PLOT_H - 2 };
+  // Interior dimensions (inside walls)
+  const interior = { x: bx + 1, y: by + 1, w: bw - 2, h: bh - 2 };
 
   // Split into 1 or 2 rooms
   if (rng.chance(0.4) && interior.w >= 8) {
-    // Vertical split: two rooms side by side
+    // Vertical split
     const splitX = interior.x + Math.floor(interior.w / 2);
     for (let y = interior.y; y < interior.y + interior.h; y++) {
       tiles[y]![splitX] = { ...TILES.wallV };
     }
-    // Door in divider
     const divDoorY = interior.y + rng.int(1, interior.h - 2);
     tiles[divDoorY]![splitX] = { ...TILES.doorClosed };
 
-    // Left room
     const leftType = rng.pick(ROOM_POOL);
-    const leftRoom: Room = {
+    furnishRoom(tiles, {
       x: interior.x, y: interior.y,
       w: splitX - interior.x, h: interior.h,
       type: leftType,
-    };
-    furnishRoom(tiles, leftRoom, rng, theme);
+    }, rng, theme);
 
-    // Right room
     const rightType = rng.pick(ROOM_POOL);
-    const rightRoom: Room = {
+    furnishRoom(tiles, {
       x: splitX + 1, y: interior.y,
       w: interior.x + interior.w - splitX - 1, h: interior.h,
       type: rightType,
-    };
-    furnishRoom(tiles, rightRoom, rng, theme);
+    }, rng, theme);
+  } else if (rng.chance(0.3) && interior.h >= 6) {
+    // Horizontal split
+    const splitY = interior.y + Math.floor(interior.h / 2);
+    for (let x = interior.x; x < interior.x + interior.w; x++) {
+      tiles[splitY]![x] = { ...TILES.wallH };
+    }
+    const divDoorX = interior.x + rng.int(1, interior.w - 2);
+    tiles[splitY]![divDoorX] = { ...TILES.doorClosed };
+
+    const topType = rng.pick(ROOM_POOL);
+    furnishRoom(tiles, {
+      x: interior.x, y: interior.y,
+      w: interior.w, h: splitY - interior.y,
+      type: topType,
+    }, rng, theme);
+
+    const bottomType = rng.pick(ROOM_POOL);
+    furnishRoom(tiles, {
+      x: interior.x, y: splitY + 1,
+      w: interior.w, h: interior.y + interior.h - splitY - 1,
+      type: bottomType,
+    }, rng, theme);
   } else {
     // Single room
     const roomType = rng.pick(ROOM_POOL);
-    const room: Room = { ...interior, type: roomType };
-    furnishRoom(tiles, room, rng, theme);
+    furnishRoom(tiles, { ...interior, type: roomType }, rng, theme);
   }
 
-  // Stairs in bottom-right corner (for multi-floor access)
-  if (tiles[PLOT_H - 2]![PLOT_W - 2]!.walkable && !tiles[PLOT_H - 2]![PLOT_W - 2]!.interactable) {
-    tiles[PLOT_H - 2]![PLOT_W - 2] = { ...TILES.stairsUp };
+  // Stairs inside building
+  const stairX = bx + bw - 2;
+  const stairY = by + bh - 2;
+  if (stairX > bx && stairY > by &&
+      tiles[stairY]![stairX]!.walkable && !tiles[stairY]![stairX]!.interactable) {
+    tiles[stairY]![stairX] = { ...TILES.stairsUp };
+  }
+
+  // Exterior decoration: if building doesn't fill the plot, add some detail
+  if (bw < PLOT_W || bh < PLOT_H) {
+    // Benches, plants, trash cans in the exterior space
+    for (let i = 0; i < rng.int(1, 3); i++) {
+      const dx = rng.int(0, PLOT_W - 1);
+      const dy = rng.int(0, PLOT_H - 1);
+      if (tiles[dy]![dx]!.glyph === TILES.sidewalk.glyph) {
+        const deco = rng.pick([TILES.bench, TILES.plant, TILES.trashCan, TILES.lampPost]);
+        tiles[dy]![dx] = { ...deco };
+      }
+    }
   }
 
   return tiles;
@@ -109,14 +152,17 @@ export function generateSmallBuilding(seed: number): Tile[][] {
 
 // ─── Themed floor ────────────────────────────────────────────────────────────
 
-function applyThemedFloor(tiles: Tile[][], theme: BuildingTheme): void {
+function applyThemedFloor(
+  tiles: Tile[][], theme: BuildingTheme,
+  x0 = 0, y0 = 0, x1 = PLOT_W, y1 = PLOT_H,
+): void {
   let floorTile: Tile | null = null;
   if (theme === "corporate") floorTile = TILES.woodFloor;
   else if (theme === "sparse") floorTile = TILES.concreteFloor;
   else return;
 
-  for (let y = 1; y < PLOT_H - 1; y++) {
-    for (let x = 1; x < PLOT_W - 1; x++) {
+  for (let y = y0 + 1; y < y1 - 1; y++) {
+    for (let x = x0 + 1; x < x1 - 1; x++) {
       if (tiles[y]![x]!.glyph === TILES.floor.glyph) {
         tiles[y]![x] = { ...floorTile };
       }
@@ -529,40 +575,54 @@ export function generateCafePlot(seed: number): Tile[][] {
 
 export function generateArcadePlot(seed: number): Tile[][] {
   const rng = new Rng(seed);
-  const tiles = fillPlot(TILES.arcadeFloor);
+  const tiles = fillPlot(TILES.sidewalk);
+
+  // Vary arcade footprint
+  const bw = rng.int(8, PLOT_W);
+  const bh = rng.int(7, PLOT_H);
+  const bx = rng.int(0, PLOT_W - bw);
+  const by = rng.int(0, PLOT_H - bh);
+
+  // Fill interior with neon floor
+  for (let y = by; y < by + bh; y++) {
+    for (let x = bx; x < bx + bw; x++) {
+      tiles[y]![x] = { ...TILES.arcadeFloor };
+    }
+  }
 
   // Walls
-  drawBox(tiles, 0, 0, PLOT_W - 1, PLOT_H - 1, {
+  drawBox(tiles, bx, by, bx + bw - 1, by + bh - 1, {
     v: TILES.arcadeWallV, h: TILES.arcadeWallH,
     tl: TILES.arcadeWallH, tr: TILES.arcadeWallH,
     bl: TILES.arcadeWallH, br: TILES.arcadeWallH,
   });
 
   // Doors
-  setTile(tiles, Math.floor(PLOT_W / 2), 0, TILES.doorOpen);
-  setTile(tiles, 0, Math.floor(PLOT_H / 2), TILES.doorOpen);
+  setTile(tiles, bx + Math.floor(bw / 2), by, TILES.doorOpen);
+  setTile(tiles, bx, by + Math.floor(bh / 2), TILES.doorOpen);
 
   // Neon signs on walls
-  setTile(tiles, 2, 0, TILES.neonSign);
-  setTile(tiles, PLOT_W - 3, 0, TILES.neonSign);
+  setTile(tiles, bx + 2, by, TILES.neonSign);
+  if (bw > 6) setTile(tiles, bx + bw - 3, by, TILES.neonSign);
 
-  // Arcade cabinets along walls
-  for (let y = 2; y < PLOT_H - 2; y += 2) {
-    setTile(tiles, PLOT_W - 2, y, TILES.arcadeCabinet);
+  // Arcade cabinets along right wall
+  for (let y = by + 2; y < by + bh - 2; y += 2) {
+    setTile(tiles, bx + bw - 2, y, TILES.arcadeCabinet);
   }
-  for (let x = 2; x < PLOT_W - 2; x += 3) {
-    setTile(tiles, x, PLOT_H - 2, TILES.arcadeCabinet);
+  // Cabinets along bottom wall
+  for (let x = bx + 2; x < bx + bw - 2; x += 3) {
+    setTile(tiles, x, by + bh - 2, TILES.arcadeCabinet);
   }
 
-  // Bar counter across one side
-  for (let x = 1; x < 5; x++) {
-    setTile(tiles, x, 2, TILES.barCounter);
+  // Bar counter
+  for (let x = bx + 1; x < bx + Math.min(5, bw - 1); x++) {
+    setTile(tiles, x, by + 2, TILES.barCounter);
   }
-  setTile(tiles, 2, 3, TILES.barStool);
-  setTile(tiles, 4, 3, TILES.barStool);
+  setTile(tiles, bx + 2, by + 3, TILES.barStool);
+  if (bw > 5) setTile(tiles, bx + 4, by + 3, TILES.barStool);
 
   // Jukebox
-  setTile(tiles, 1, PLOT_H - 2, TILES.jukebox);
+  setTile(tiles, bx + 1, by + bh - 2, TILES.jukebox);
 
   return tiles;
 }
@@ -652,54 +712,64 @@ export function generateSuburbPlot(seed: number): Tile[][] {
 
 export function generateApartmentPlot(seed: number): Tile[][] {
   const rng = new Rng(seed);
-  const tiles = fillPlot(TILES.floor);
+  const tiles = fillPlot(TILES.sidewalk);
+
+  // Vary apartment footprint
+  const bw = rng.int(8, PLOT_W);
+  const bh = rng.int(7, PLOT_H);
+  const bx = rng.int(0, PLOT_W - bw);
+  const by = rng.int(0, PLOT_H - bh);
+
+  // Fill interior
+  for (let y = by; y < by + bh; y++) {
+    for (let x = bx; x < bx + bw; x++) {
+      tiles[y]![x] = { ...TILES.floor };
+    }
+  }
 
   // Outer walls
-  drawBox(tiles, 0, 0, PLOT_W - 1, PLOT_H - 1);
+  drawBox(tiles, bx, by, bx + bw - 1, by + bh - 1);
 
   // Doors
-  setTile(tiles, Math.floor(PLOT_W / 2), 0, TILES.doorOpen);
-  setTile(tiles, 0, Math.floor(PLOT_H / 2), TILES.doorOpen);
+  setTile(tiles, bx + Math.floor(bw / 2), by, TILES.doorOpen);
+  setTile(tiles, bx, by + Math.floor(bh / 2), TILES.doorOpen);
 
   // Split into 2-3 horizontal units
   const numUnits = rng.int(2, 3);
-  const unitH = Math.floor((PLOT_H - 2) / numUnits);
+  const unitH = Math.floor((bh - 2) / numUnits);
 
   for (let u = 1; u < numUnits; u++) {
-    const divY = u * unitH + 1;
-    if (divY < PLOT_H - 1) {
-      for (let x = 1; x < PLOT_W - 1; x++) {
+    const divY = by + u * unitH + 1;
+    if (divY < by + bh - 1) {
+      for (let x = bx + 1; x < bx + bw - 1; x++) {
         tiles[divY]![x] = { ...TILES.aptDivider };
       }
-      // Door in each divider
-      const divDoorX = rng.int(2, PLOT_W - 3);
+      const divDoorX = bx + rng.int(2, bw - 3);
       tiles[divY]![divDoorX] = { ...TILES.doorOpen };
     }
   }
 
   // Furnish each unit
   for (let u = 0; u < numUnits; u++) {
-    const uy = u * unitH + 1 + (u > 0 ? 1 : 0);
+    const uy = by + u * unitH + 1 + (u > 0 ? 1 : 0);
     const uh = unitH - (u > 0 ? 1 : 0);
-    if (uy + 1 >= PLOT_H - 1) continue;
+    if (uy + 1 >= by + bh - 1) continue;
 
     if (u === numUnits - 1 && rng.chance(0.4)) {
-      // Laundry room
-      setTile(tiles, 1, uy, TILES.laundryMachine);
-      if (PLOT_W > 4) setTile(tiles, 2, uy, TILES.laundryMachine);
+      setTile(tiles, bx + 1, uy, TILES.laundryMachine);
+      if (bw > 4) setTile(tiles, bx + 2, uy, TILES.laundryMachine);
     } else {
-      // Living unit
-      setTile(tiles, 1, uy, TILES.bed);
-      setTile(tiles, 3, uy, TILES.kitchenette);
-      if (uh > 2 && uy + 1 < PLOT_H - 1) {
-        setTile(tiles, 1, uy + 1, TILES.chair);
-        setTile(tiles, 2, uy + 1, TILES.table);
+      setTile(tiles, bx + 1, uy, TILES.bed);
+      setTile(tiles, bx + 3, uy, TILES.kitchenette);
+      if (uh > 2 && uy + 1 < by + bh - 1) {
+        setTile(tiles, bx + 1, uy + 1, TILES.chair);
+        setTile(tiles, bx + 2, uy + 1, TILES.table);
       }
     }
   }
 
   // Stairs
-  setTile(tiles, PLOT_W - 2, PLOT_H - 2, TILES.stairsUp);
+  setTile(tiles, bx + bw - 2, by + bh - 2, TILES.stairsUp);
 
   return tiles;
 }
@@ -765,51 +835,64 @@ export function generateSlumsPlot(seed: number): Tile[][] {
 
 export function generateWarehousePlot(seed: number): Tile[][] {
   const rng = new Rng(seed);
-  const tiles = fillPlot(TILES.warehouseFloor);
+  const tiles = fillPlot(TILES.sidewalk);
+
+  // Vary warehouse footprint
+  const bw = rng.int(8, PLOT_W);
+  const bh = rng.int(7, PLOT_H);
+  const bx = rng.int(0, PLOT_W - bw);
+  const by = rng.int(0, PLOT_H - bh);
+
+  // Fill with warehouse floor
+  for (let y = by; y < by + bh; y++) {
+    for (let x = bx; x < bx + bw; x++) {
+      tiles[y]![x] = { ...TILES.warehouseFloor };
+    }
+  }
 
   // U-shape: walls on top, left, right. Bottom is open (loading dock)
-  for (let x = 0; x < PLOT_W; x++) {
-    tiles[0]![x] = { ...TILES.wallH };
+  for (let x = bx; x < bx + bw; x++) {
+    tiles[by]![x] = { ...TILES.wallH };
   }
-  const wallHeight = PLOT_H - 2; // Leave bottom 2 rows open
-  for (let y = 0; y <= wallHeight; y++) {
-    tiles[y]![0] = { ...TILES.wallV };
-    tiles[y]![PLOT_W - 1] = { ...TILES.wallV };
+  const wallBottom = by + bh - 2; // Leave bottom 2 rows open
+  for (let y = by; y <= wallBottom; y++) {
+    tiles[y]![bx] = { ...TILES.wallV };
+    tiles[y]![bx + bw - 1] = { ...TILES.wallV };
   }
-  tiles[0]![0] = { ...TILES.wallTL };
-  tiles[0]![PLOT_W - 1] = { ...TILES.wallTR };
+  tiles[by]![bx] = { ...TILES.wallTL };
+  tiles[by]![bx + bw - 1] = { ...TILES.wallTR };
 
-  // Roll doors at wall ends (where walls stop)
-  setTile(tiles, 0, wallHeight, TILES.rollDoor);
-  setTile(tiles, PLOT_W - 1, wallHeight, TILES.rollDoor);
+  // Roll doors at wall ends
+  setTile(tiles, bx, wallBottom, TILES.rollDoor);
+  setTile(tiles, bx + bw - 1, wallBottom, TILES.rollDoor);
 
   // Door on top wall
-  setTile(tiles, Math.floor(PLOT_W / 2), 0, TILES.doorOpen);
+  setTile(tiles, bx + Math.floor(bw / 2), by, TILES.doorOpen);
 
   // Interior: rows of pallet racks
-  for (let x = 2; x < PLOT_W - 2; x += 3) {
-    for (let y = 2; y < wallHeight - 1; y += 2) {
+  for (let x = bx + 2; x < bx + bw - 2; x += 3) {
+    for (let y = by + 2; y < wallBottom - 1; y += 2) {
       setTile(tiles, x, y, TILES.palletRack);
     }
   }
 
   // Crates scattered
   for (let i = 0; i < rng.int(2, 4); i++) {
-    const cx = rng.int(1, PLOT_W - 2);
-    const cy = rng.int(1, wallHeight - 1);
+    const cx = rng.int(bx + 1, bx + bw - 2);
+    const cy = rng.int(by + 1, wallBottom - 1);
     if (tiles[cy]![cx]!.glyph === TILES.warehouseFloor.glyph) {
       tiles[cy]![cx] = { ...TILES.crate };
     }
   }
 
   // Loading dock area (bottom rows)
-  for (let y = wallHeight + 1; y < PLOT_H; y++) {
-    for (let x = 0; x < PLOT_W; x++) {
+  for (let y = wallBottom + 1; y < by + bh; y++) {
+    for (let x = bx; x < bx + bw; x++) {
       tiles[y]![x] = { ...TILES.loadingDock };
     }
   }
-  // Forklift in loading area
-  setTile(tiles, rng.int(2, PLOT_W - 3), PLOT_H - 1, TILES.forklift);
+  // Forklift
+  setTile(tiles, bx + rng.int(2, bw - 3), by + bh - 1, TILES.forklift);
 
   return tiles;
 }
