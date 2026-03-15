@@ -98,15 +98,12 @@ function handleResize() {
     // Update terminal dimensions
     term.options.fontSize = fontSize;
     term.resize(cols, rows);
-    // Update layout
+    // Update layout — the game loop reads ctx.layout each tick, so no
+    // need to re-navigate (which would destroy game state and reset position)
     currentLayout = computeLayout(cols, rows, isMobile);
     ctx.cols = cols;
     ctx.rows = rows;
     ctx.layout = currentLayout;
-    // Re-render current scene with new layout
-    if (currentSceneName) {
-      navigate(currentSceneName, currentSceneData);
-    }
   }, 150);
 }
 
