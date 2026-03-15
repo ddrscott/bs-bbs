@@ -87,6 +87,13 @@ let currentLayout: LayoutConfig = computeLayout(initialSize.cols, initialSize.ro
 
 const fitAddon = new FitAddon();
 term.loadAddon(fitAddon);
+
+// Set initial container height from visualViewport (100vh is too tall on mobile browsers)
+if (isMobile && window.visualViewport) {
+  const termEl = document.getElementById("terminal");
+  if (termEl) termEl.style.height = `${window.visualViewport.height}px`;
+}
+
 term.open(document.getElementById("terminal")!);
 
 // Resize handler: recompute cols/rows from window size, resize terminal
