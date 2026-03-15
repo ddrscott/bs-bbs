@@ -477,7 +477,7 @@ function changeFloor(state: GameState, delta: number): void {
 
   const biome = getCityBiome(state.player.worldX, state.player.worldY);
 
-  if (biome !== "building") {
+  if (biome !== "building" && biome !== "apartment") {
     addSystemMessage(state, "You can only change floors inside buildings.");
     return;
   }

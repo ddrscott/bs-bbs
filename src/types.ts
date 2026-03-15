@@ -24,7 +24,20 @@ export const STREET_W = 3;     // street width: sidewalk + road + sidewalk
 export const GRID_W = PLOT_W + STREET_W;  // 15 — repeating cell width
 export const GRID_H = PLOT_H + STREET_W;  // 13 — repeating cell height
 
-export type ChunkBiome = "street" | "building" | "park" | "plaza";
+export type ChunkBiome =
+  | "street"
+  | "building"
+  | "park"
+  | "plaza"
+  | "market"
+  | "cafe"
+  | "arcade"
+  | "suburb"
+  | "apartment"
+  | "slums"
+  | "warehouse"
+  | "construction"
+  | "garden";
 
 export interface Room {
   x: number;

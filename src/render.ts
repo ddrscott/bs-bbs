@@ -336,21 +336,31 @@ export function renderMinimapToBuffer(
 
         switch (biome) {
           case "building":
-            ch = "█";
-            fg = "\x1b[2m\x1b[37m";
-            break;
+            ch = "█"; fg = "\x1b[2m\x1b[37m"; break;
           case "street":
-            ch = " ";
-            fg = "\x1b[2m\x1b[90m";
-            break;
+            ch = " "; fg = "\x1b[2m\x1b[90m"; break;
           case "park":
-            ch = "░";
-            fg = "\x1b[32m";
-            break;
+            ch = ","; fg = "\x1b[32m"; break;
           case "plaza":
-            ch = "◊";
-            fg = "\x1b[33m";
-            break;
+            ch = "o"; fg = "\x1b[33m"; break;
+          case "market":
+            ch = "#"; fg = "\x1b[93m"; break;
+          case "cafe":
+            ch = "o"; fg = "\x1b[91m"; break;
+          case "arcade":
+            ch = "*"; fg = "\x1b[95m"; break;
+          case "suburb":
+            ch = "."; fg = "\x1b[2m\x1b[32m"; break;
+          case "apartment":
+            ch = "="; fg = "\x1b[2m\x1b[36m"; break;
+          case "slums":
+            ch = "~"; fg = "\x1b[2m\x1b[31m"; break;
+          case "warehouse":
+            ch = "="; fg = "\x1b[2m\x1b[33m"; break;
+          case "construction":
+            ch = "%"; fg = "\x1b[2m\x1b[37m"; break;
+          case "garden":
+            ch = ","; fg = "\x1b[92m"; break;
         }
 
         // Show player position (current chunk)
@@ -568,17 +578,10 @@ function renderInfoPanel(state: GameState, width: number, rows: number): string[
 
   // Location (world-coord-based for accuracy with city grid)
   const biome = getCityBiome(state.player.worldX, state.player.worldY);
-  let loc1 = "";
+  const loc1 = biome === "street" ? "Street" : getBuildingNameAt(state.player.worldX, state.player.worldY);
   let loc2 = "";
-  if (biome === "building") {
-    loc1 = getBuildingNameAt(state.player.worldX, state.player.worldY);
+  if (biome === "building" || biome === "apartment") {
     loc2 = `Floor ${state.player.z + 1}`;
-  } else if (biome === "plaza") {
-    loc1 = "Town Square";
-  } else if (biome === "park") {
-    loc1 = "Park";
-  } else {
-    loc1 = "Street";
   }
 
   lines.push(padLine(` ${c.bold}${c.brightCyan}${loc1}${c.reset}`, width));
@@ -626,14 +629,13 @@ function renderInfoPanel(state: GameState, width: number, rows: number): string[
 function renderStatusBar(state: GameState, width: number, _layout?: LayoutConfig): string {
   const statusBiome = getCityBiome(state.player.worldX, state.player.worldY);
   let loc: string;
-  if (statusBiome === "building") {
-    loc = getBuildingNameAt(state.player.worldX, state.player.worldY) + ` - Floor ${state.player.z + 1}`;
-  } else if (statusBiome === "plaza") {
-    loc = "Town Square";
-  } else if (statusBiome === "park") {
-    loc = "Park";
-  } else {
+  if (statusBiome === "street") {
     loc = "Street";
+  } else {
+    loc = getBuildingNameAt(state.player.worldX, state.player.worldY);
+    if (statusBiome === "building" || statusBiome === "apartment") {
+      loc += ` - Floor ${state.player.z + 1}`;
+    }
   }
   const onlineCount = state.remotePlayers.size + 1;
 

@@ -31,6 +31,11 @@ const BG_CARPET = "\x1b[48;5;52m";
 const BG_STREET = "\x1b[48;5;236m";
 const BG_SIDEWALK = "\x1b[48;5;239m";
 const BG_GRASS = "\x1b[48;5;22m";
+const BG_SAND = "\x1b[48;5;180m";
+const BG_NEON = "\x1b[48;5;53m";
+const BG_YARD = "\x1b[48;5;28m";
+const BG_INDUSTRIAL = "\x1b[48;5;238m";
+const BG_DIRT = "\x1b[48;5;94m";
 
 // ─── Tile factory helpers ─────────────────────────────────────────────────────
 
@@ -145,6 +150,87 @@ export const TILES = {
   buildingWall: tile("█", `${DIM}${GRAY}`, BG_DARKER, false),
   buildingDoor: tile("▣", YELLOW, BG_DARKER, true, true, "enter_building", "Building Entrance"),
   window: tile("▪", BRIGHT_CYAN, BG_DARKER, false),
+
+  // ─── Market ──────────────────────────────────────────────────────────────────
+  stallPost: tile("┬", `${DIM}${YELLOW}`, BG_SIDEWALK, false),
+  stallCounter: tile("▄", BRIGHT_YELLOW, BG_SIDEWALK, true, true, "shop", "Market Stall"),
+  awning: tile("~", BRIGHT_RED, BG_SIDEWALK, true, false, undefined, "Awning"),
+  barrel: tile("O", `${DIM}${YELLOW}`, BG_SIDEWALK, true, false, undefined, "Barrel"),
+  marketGround: tile("·", `${DIM}${YELLOW}`, BG_SAND, true),
+
+  // ─── Cafe ────────────────────────────────────────────────────────────────────
+  cafeFloor: tile("·", `${DIM}${RED}`, "\x1b[48;5;94m", true),
+  cafeTable: tile("o", `${DIM}${WHITE}`, "\x1b[48;5;94m", true, false, undefined, "Cafe Table"),
+  cafeChair: tile("h", `${DIM}${RED}`, "\x1b[48;5;94m", true, true, "sit", "Cafe Chair"),
+  espressoMachine: tile("■", BRIGHT_YELLOW, "\x1b[48;5;94m", true, true, "coffee", "Espresso Machine"),
+  chalkboard: tile("▓", `${DIM}${WHITE}`, BG_DARK, true, true, "read", "Menu Board"),
+  planter: tile("▒", GREEN, BG_SIDEWALK, true, false, undefined, "Planter"),
+  patio: tile("·", `${DIM}${WHITE}`, BG_SIDEWALK, true),
+
+  // ─── Arcade ──────────────────────────────────────────────────────────────────
+  arcadeFloor: tile("·", BRIGHT_MAGENTA, BG_NEON, true),
+  arcadeCabinet: tile("▓", BRIGHT_CYAN, BG_NEON, true, true, "play", "Arcade Cabinet"),
+  barStool: tile("π", BRIGHT_MAGENTA, BG_NEON, true, true, "sit", "Bar Stool"),
+  barCounter: tile("▄", BRIGHT_WHITE, BG_NEON, true, false, undefined, "Bar Counter"),
+  neonSign: tile("*", BRIGHT_MAGENTA, BG_DARK, true, false, undefined, "Neon Sign"),
+  jukebox: tile("■", BRIGHT_YELLOW, BG_NEON, true, true, "play", "Jukebox"),
+  arcadeWallV: tile("|", BRIGHT_MAGENTA, BG_DARK, false),
+  arcadeWallH: tile("-", BRIGHT_MAGENTA, BG_DARK, false),
+
+  // ─── Suburb ──────────────────────────────────────────────────────────────────
+  fenceV: tile("|", `${DIM}${YELLOW}`, BG_YARD, false),
+  fenceH: tile("-", `${DIM}${YELLOW}`, BG_YARD, false),
+  fencePost: tile("+", `${DIM}${YELLOW}`, BG_YARD, false),
+  fenceGate: tile(" ", `${DIM}${YELLOW}`, BG_YARD, true, false, undefined, "Gate"),
+  yardGrass: tile("·", GREEN, BG_YARD, true),
+  porch: tile("·", `${DIM}${YELLOW}`, "\x1b[48;5;94m", true),
+  houseWallV: tile("|", `${DIM}${WHITE}`, "\x1b[48;5;95m", false),
+  houseWallH: tile("-", `${DIM}${WHITE}`, "\x1b[48;5;95m", false),
+  houseCorner: tile("+", `${DIM}${WHITE}`, "\x1b[48;5;95m", false),
+  houseDoor: tile("▒", BRIGHT_YELLOW, "\x1b[48;5;95m", true, false, undefined, "Door"),
+  houseFloor: tile("·", `${DIM}${CYAN}`, "\x1b[48;5;95m", true),
+  houseWindow: tile("=", BRIGHT_CYAN, "\x1b[48;5;95m", false),
+  residentialMailbox: tile("▪", BLUE, BG_YARD, true, false, undefined, "Mailbox"),
+
+  // ─── Apartment ───────────────────────────────────────────────────────────────
+  laundryMachine: tile("□", BRIGHT_BLUE, BG_FLOOR, true, true, "vending", "Laundry Machine"),
+  aptDivider: tile("-", `${DIM}${WHITE}`, BG_DARK, false),
+  bed: tile("=", `${DIM}${MAGENTA}`, BG_FLOOR, true, true, "sit", "Bed"),
+  kitchenette: tile("▄", `${DIM}${WHITE}`, BG_FLOOR, true, false, undefined, "Kitchenette"),
+
+  // ─── Slums ───────────────────────────────────────────────────────────────────
+  brokenWall: tile(":", `${DIM}${GRAY}`, BG_DARK, true),
+  tarp: tile("~", `${DIM}${BLUE}`, BG_DARKER, true, false, undefined, "Tarp"),
+  campfire: tile("*", BRIGHT_YELLOW, BG_DARKER, true, true, "sit", "Campfire"),
+  mattress: tile("=", `${DIM}${GRAY}`, BG_DARKER, true, true, "sit", "Mattress"),
+  slumsFloor: tile("·", `${DIM}${GRAY}`, BG_DARKER, true),
+  rubble: tile(",", `${DIM}${GRAY}`, BG_DARKER, true, false, undefined, "Rubble"),
+
+  // ─── Warehouse ───────────────────────────────────────────────────────────────
+  warehouseFloor: tile("·", `${DIM}${WHITE}`, BG_INDUSTRIAL, true),
+  palletRack: tile("█", `${DIM}${YELLOW}`, BG_INDUSTRIAL, true, false, undefined, "Pallet Rack"),
+  loadingDock: tile("=", `${DIM}${WHITE}`, BG_INDUSTRIAL, true, false, undefined, "Loading Dock"),
+  forklift: tile("V", BRIGHT_YELLOW, BG_INDUSTRIAL, true, false, undefined, "Forklift"),
+  rollDoor: tile("▒", `${DIM}${WHITE}`, BG_INDUSTRIAL, true, false, undefined, "Roll Door"),
+
+  // ─── Construction ────────────────────────────────────────────────────────────
+  dirtFloor: tile("·", `${DIM}${YELLOW}`, BG_DIRT, true),
+  scaffolding: tile("#", `${DIM}${YELLOW}`, BG_DIRT, true, false, undefined, "Scaffolding"),
+  rebar: tile("/", `${DIM}${GRAY}`, BG_DIRT, true, false, undefined, "Rebar"),
+  cone: tile("^", BRIGHT_YELLOW, BG_DIRT, true, false, undefined, "Traffic Cone"),
+  blueprintTable: tile("▬", BRIGHT_BLUE, BG_DIRT, true, true, "read", "Blueprint Table"),
+  partialWall: tile(":", `${DIM}${WHITE}`, BG_DARK, false),
+
+  // ─── Garden ──────────────────────────────────────────────────────────────────
+  flowerRed: tile("*", BRIGHT_RED, BG_GRASS, true, false, undefined, "Flowers"),
+  flowerYellow: tile("*", BRIGHT_YELLOW, BG_GRASS, true, false, undefined, "Flowers"),
+  flowerBlue: tile("*", BRIGHT_BLUE, BG_GRASS, true, false, undefined, "Flowers"),
+  flowerMagenta: tile("*", BRIGHT_MAGENTA, BG_GRASS, true, false, undefined, "Flowers"),
+  trellis: tile("|", GREEN, BG_GRASS, false, false, undefined, "Trellis"),
+  compostBin: tile("□", `${DIM}${YELLOW}`, BG_GRASS, true, false, undefined, "Compost Bin"),
+  wateringCan: tile("?", BRIGHT_BLUE, BG_GRASS, true, false, undefined, "Watering Can"),
+  greenhouseWall: tile("|", BRIGHT_CYAN, BG_GRASS, false),
+  greenhouseFloor: tile("·", BRIGHT_GREEN, "\x1b[48;5;23m", true),
 } as const;
 
 export type TileId = keyof typeof TILES;
