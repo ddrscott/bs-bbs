@@ -12,7 +12,17 @@ export interface Tile {
 
 // ─── Chunk ────────────────────────────────────────────────────────────────────
 
-export const CHUNK_SIZE = 64;
+export const CHUNK_SIZE = 32;
+
+// ─── City Grid ──────────────────────────────────────────────────────────────
+// Buildings and streets interleave at the world-coordinate level.
+// Think GameBoy villages: small buildings, narrow streets, dense variety.
+
+export const PLOT_W = 12;      // building footprint width (including walls)
+export const PLOT_H = 10;      // building footprint height (including walls)
+export const STREET_W = 3;     // street width: sidewalk + road + sidewalk
+export const GRID_W = PLOT_W + STREET_W;  // 15 — repeating cell width
+export const GRID_H = PLOT_H + STREET_W;  // 13 — repeating cell height
 
 export type ChunkBiome = "street" | "building" | "park" | "plaza";
 

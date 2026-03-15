@@ -22,7 +22,7 @@ export function generateStreet(
     tiles.push(row);
   }
 
-  const roadWidth = 8;
+  const roadWidth = 4;
   const mid = Math.floor(CHUNK_SIZE / 2);
   const roadStart = mid - Math.floor(roadWidth / 2);
   const roadEnd = roadStart + roadWidth;
@@ -96,7 +96,7 @@ function placeStreetDecorations(
   roadEnd: number,
 ): void {
   // Lamp + bench combos along road edges
-  for (let i = 4; i < CHUNK_SIZE - 4; i += 12) {
+  for (let i = 3; i < CHUNK_SIZE - 3; i += 6) {
     if (direction === "v" || direction === "x") {
       if (roadStart - 3 >= 0) placeStamp(tiles, roadStart - 3, i, STAMPS.lampBench);
       if (roadEnd + 1 < CHUNK_SIZE) {
@@ -111,8 +111,8 @@ function placeStreetDecorations(
 
   // Bus stop on one side (30% chance)
   if (rng.chance(0.3)) {
-    const bx = rng.chance(0.5) ? roadStart - 5 : roadEnd + 2;
-    const by = rng.int(8, CHUNK_SIZE - 12);
+    const bx = rng.chance(0.5) ? roadStart - 4 : roadEnd + 1;
+    const by = rng.int(4, CHUNK_SIZE - 6);
     if (bx >= 0 && bx + 3 < CHUNK_SIZE) {
       placeStamp(tiles, bx, by, STAMPS.busStop);
     }
@@ -130,7 +130,7 @@ function placeStreetDecorations(
   }
 
   // Trees along edges — mix of single tiles and small stamps
-  for (let i = 2; i < CHUNK_SIZE - 2; i += rng.int(6, 10)) {
+  for (let i = 2; i < CHUNK_SIZE - 2; i += rng.int(4, 7)) {
     if (rng.chance(0.4)) {
       const x = rng.chance(0.5) ? rng.int(1, roadStart - 3) : rng.int(roadEnd + 2, CHUNK_SIZE - 2);
       const y = i;
@@ -163,17 +163,14 @@ export function generatePark(seed: number): { tiles: Tile[][] } {
     tiles[y]![mid] = { ...TILES.sidewalk };
   }
 
-  // Trees — mix of sizes
-  for (let i = 0; i < 15; i++) {
+  // Trees — mix of sizes (scaled for compact chunks)
+  for (let i = 0; i < 6; i++) {
     const x = rng.int(2, CHUNK_SIZE - 6);
     const y = rng.int(2, CHUNK_SIZE - 6);
-    const size = rng.pick(["small", "medium", "big"] as const);
-    if (size === "big" && rng.chance(0.3)) {
-      placeStamp(tiles, x, y, STAMPS.bigTree);
-    } else if (size === "medium" && rng.chance(0.5)) {
+    const size = rng.pick(["small", "medium", "medium"] as const);
+    if (size === "medium" && rng.chance(0.5)) {
       placeStamp(tiles, x, y, STAMPS.mediumTree);
     } else {
-      // Single tile tree as fallback
       if (tiles[y]![x]!.glyph === TILES.grass.glyph) {
         tiles[y]![x] = { ...TILES.tree };
       }
@@ -181,7 +178,7 @@ export function generatePark(seed: number): { tiles: Tile[][] } {
   }
 
   // Extra scattered single trees to fill gaps
-  for (let i = 0; i < 15; i++) {
+  for (let i = 0; i < 8; i++) {
     const x = rng.int(1, CHUNK_SIZE - 2);
     const y = rng.int(1, CHUNK_SIZE - 2);
     if (tiles[y]![x]!.glyph === TILES.grass.glyph) {
@@ -193,12 +190,12 @@ export function generatePark(seed: number): { tiles: Tile[][] } {
   placeStamp(tiles, mid - 2, mid - 2, STAMPS.fountainStamp, true);
 
   // Park bench sets near fountain
-  placeStamp(tiles, mid - 5, mid - 3, STAMPS.parkBenchSet);
+  placeStamp(tiles, mid - 5, mid - 4, STAMPS.parkBenchSet);
   placeStamp(tiles, mid - 5, mid + 3, STAMPS.parkBenchSet);
 
   // Flower beds in corners
-  if (rng.chance(0.6)) placeStamp(tiles, rng.int(3, 12), rng.int(3, 12), STAMPS.flowerBed);
-  if (rng.chance(0.6)) placeStamp(tiles, rng.int(CHUNK_SIZE - 16, CHUNK_SIZE - 8), rng.int(3, 12), STAMPS.flowerBed);
+  if (rng.chance(0.6)) placeStamp(tiles, rng.int(2, 8), rng.int(2, 8), STAMPS.flowerBed);
+  if (rng.chance(0.6)) placeStamp(tiles, rng.int(CHUNK_SIZE - 10, CHUNK_SIZE - 6), rng.int(2, 8), STAMPS.flowerBed);
 
   // Outdoor ASCII art
   placeArtOutdoors(tiles, rng, getArtPool());
@@ -221,8 +218,8 @@ export function generatePlaza(seed: number): { tiles: Tile[][] } {
   }
 
   // Central plaza area with carpet
-  const pStart = 16;
-  const pEnd = CHUNK_SIZE - 16;
+  const pStart = 8;
+  const pEnd = CHUNK_SIZE - 8;
   for (let y = pStart; y < pEnd; y++) {
     for (let x = pStart; x < pEnd; x++) {
       tiles[y]![x] = { ...TILES.carpet };
@@ -234,27 +231,23 @@ export function generatePlaza(seed: number): { tiles: Tile[][] } {
   placeStamp(tiles, mid - 2, mid - 2, STAMPS.welcomeKiosk, true);
 
   // Notice board stamp
-  placeStamp(tiles, mid - 2, mid - 7, STAMPS.noticeBoard, true);
+  placeStamp(tiles, mid - 2, mid - 5, STAMPS.noticeBoard, true);
 
   // Planter boxes around plaza edges
-  for (let i = pStart + 2; i < pEnd - 5; i += 8) {
+  for (let i = pStart + 1; i < pEnd - 5; i += 6) {
     placeStamp(tiles, i, pStart, STAMPS.planterBox, true);
     placeStamp(tiles, i, pEnd - 3, STAMPS.planterBox, true);
   }
 
   // Benches
-  tiles[mid + 4]![mid - 3] = { ...TILES.bench };
-  tiles[mid + 4]![mid + 3] = { ...TILES.bench };
+  tiles[mid + 3]![mid - 2] = { ...TILES.bench };
+  tiles[mid + 3]![mid + 2] = { ...TILES.bench };
 
-  // Trees in corners — mix of sizes
-  for (let x = 2; x < 14; x += 5) {
-    for (let y = 2; y < 14; y += 5) {
+  // Trees in corners
+  for (let x = 1; x < 7; x += 3) {
+    for (let y = 1; y < 7; y += 3) {
       if (rng.chance(0.5)) {
-        if (rng.chance(0.3)) {
-          placeStamp(tiles, x, y, STAMPS.mediumTree);
-        } else {
-          tiles[y]![x] = { ...TILES.tree };
-        }
+        tiles[y]![x] = { ...TILES.tree };
       }
     }
   }

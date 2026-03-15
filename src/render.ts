@@ -1,6 +1,6 @@
 import type { GameState, ChatMessage, PlayerState, LayoutConfig } from "./types.js";
 import { CHUNK_SIZE, DEFAULT_LAYOUT } from "./types.js";
-import { getBiome, getBuildingName } from "./world/chunk.js";
+import { getBiome, getCityBiome, getBuildingNameAt } from "./world/chunk.js";
 import { getNearbyItems } from "./world/nearby.js";
 
 // ─── ANSI helpers ─────────────────────────────────────────────────────────────
@@ -566,18 +566,15 @@ function renderSplitFrame(state: GameState, layout: LayoutConfig): string {
 function renderInfoPanel(state: GameState, width: number, rows: number): string[] {
   const lines: string[] = [];
 
-  // Location
-  const playerCx = Math.floor(state.player.worldX / CHUNK_SIZE);
-  const playerCy = Math.floor(state.player.worldY / CHUNK_SIZE);
-  const biome = getBiome(playerCx, playerCy);
+  // Location (world-coord-based for accuracy with city grid)
+  const biome = getCityBiome(state.player.worldX, state.player.worldY);
   let loc1 = "";
   let loc2 = "";
   if (biome === "building") {
-    const name = getBuildingName(playerCx, playerCy);
-    loc1 = name;
+    loc1 = getBuildingNameAt(state.player.worldX, state.player.worldY);
     loc2 = `Floor ${state.player.z + 1}`;
   } else if (biome === "plaza") {
-    loc1 = "Plaza";
+    loc1 = "Town Square";
   } else if (biome === "park") {
     loc1 = "Park";
   } else {
@@ -627,15 +624,13 @@ function renderInfoPanel(state: GameState, width: number, rows: number): string[
 // ─── Status bar builder ────────────────────────────────────────────────────
 
 function renderStatusBar(state: GameState, width: number, _layout?: LayoutConfig): string {
-  const playerCx = Math.floor(state.player.worldX / CHUNK_SIZE);
-  const playerCy = Math.floor(state.player.worldY / CHUNK_SIZE);
-  const biome = getBiome(playerCx, playerCy);
+  const statusBiome = getCityBiome(state.player.worldX, state.player.worldY);
   let loc: string;
-  if (biome === "building") {
-    loc = getBuildingName(playerCx, playerCy) + ` - Floor ${state.player.z + 1}`;
-  } else if (biome === "plaza") {
-    loc = "Plaza";
-  } else if (biome === "park") {
+  if (statusBiome === "building") {
+    loc = getBuildingNameAt(state.player.worldX, state.player.worldY) + ` - Floor ${state.player.z + 1}`;
+  } else if (statusBiome === "plaza") {
+    loc = "Town Square";
+  } else if (statusBiome === "park") {
     loc = "Park";
   } else {
     loc = "Street";

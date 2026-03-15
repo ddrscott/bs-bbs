@@ -1,173 +1,59 @@
-import type { Chunk, ChunkBiome } from "../types.js";
-import { CHUNK_SIZE } from "../types.js";
+import type { Chunk, ChunkBiome, Tile } from "../types.js";
+import { CHUNK_SIZE, GRID_W, GRID_H, STREET_W, PLOT_W, PLOT_H } from "../types.js";
 import { hashCoords, Rng } from "./seed.js";
-import { generateBuildingFloor } from "./procgen.js";
-import { generateStreet, generatePark, generatePlaza } from "./streets.js";
+import { generateSmallBuilding } from "./procgen.js";
+import { TILES } from "./tiles.js";
 
-// ─── Biome determination ──────────────────────────────────────────────────────
+// ─── City grid coordinate helpers ────────────────────────────────────────────
 
-export function getBiome(cx: number, cy: number): ChunkBiome {
-  // Spawn plaza
-  if (cx === 0 && cy === 0) return "plaza";
-
-  const isStreetX = ((cx % 3) + 3) % 3 === 0;
-  const isStreetY = ((cy % 3) + 3) % 3 === 0;
-
-  if (isStreetX || isStreetY) return "street";
-
-  // Occasional parks
-  const seed = hashCoords(42, cx, cy);
-  const rng = new Rng(seed);
-  if (rng.chance(0.08)) return "park";
-
-  return "building";
+function cityMod(n: number, m: number): number {
+  return ((n % m) + m) % m;
 }
 
-// ─── Street direction ─────────────────────────────────────────────────────────
-
-function getStreetDirection(cx: number, cy: number): "v" | "h" | "x" {
-  const isStreetX = ((cx % 3) + 3) % 3 === 0;
-  const isStreetY = ((cy % 3) + 3) % 3 === 0;
-  if (isStreetX && isStreetY) return "x";
-  if (isStreetX) return "v";
-  return "h";
-}
-
-// ─── Building groups (multi-chunk buildings) ────────────────────────────────
-
-/**
- * Building group info: which chunks belong together as one building.
- * A group is identified by an "anchor" chunk (the top-left chunk of the group).
- * The anchor's coordinates are used for the shared name and seed.
- */
-export interface BuildingGroup {
-  /** Anchor chunk coordinates (top-left of group) */
-  anchorCx: number;
-  anchorCy: number;
-  /** Which sides of this chunk are internal (no outer wall needed) */
-  openTop: boolean;
-  openBottom: boolean;
-  openLeft: boolean;
-  openRight: boolean;
-  /** Shape name for debugging */
-  shape: string;
-}
-
-/**
- * Get the "block-local" position of a chunk within its 3x3 street grid block.
- * Returns (0,0) or (0,1) or (1,0) or (1,1) — the position among building slots.
- */
-function getBlockLocal(cx: number, cy: number): { bx: number; by: number; blockCx: number; blockCy: number } {
-  // Street grid repeats every 3: street at 0, buildings at 1 and 2
-  // Block origin is the street chunk at (cx - ((cx%3+3)%3), cy - ((cy%3+3)%3))
-  const modX = ((cx % 3) + 3) % 3; // 1 or 2 for buildings
-  const modY = ((cy % 3) + 3) % 3; // 1 or 2 for buildings
-  const blockCx = cx - modX; // street column for this block
-  const blockCy = cy - modY; // street row for this block
-  return { bx: modX - 1, by: modY - 1, blockCx, blockCy }; // bx/by are 0 or 1
-}
-
-/**
- * Determine if all 4 slots in a block are buildings (no parks).
- * This is needed to know if multi-chunk buildings are possible.
- */
-function getBlockBiomes(blockCx: number, blockCy: number): ChunkBiome[][] {
-  // blockCx, blockCy is the street corner; building slots are at +1,+1 through +2,+2
-  return [
-    [getBiome(blockCx + 1, blockCy + 1), getBiome(blockCx + 2, blockCy + 1)],
-    [getBiome(blockCx + 1, blockCy + 2), getBiome(blockCx + 2, blockCy + 2)],
-  ];
-}
-
-/** Shape definitions: which slots (bx,by) are included */
-type ShapeDef = { name: string; cells: Array<[number, number]> };
-
-const MULTI_SHAPES: ShapeDef[] = [
-  // 2-chunk shapes
-  { name: "wide", cells: [[0, 0], [1, 0]] },                     // 2x1 horizontal
-  { name: "tall", cells: [[0, 0], [0, 1]] },                     // 1x2 vertical
-  // 4-chunk shape
-  { name: "quad", cells: [[0, 0], [1, 0], [0, 1], [1, 1]] },    // 2x2
-  // L-shapes (4 rotations, 3 cells each)
-  { name: "L_BR", cells: [[0, 0], [0, 1], [1, 1]] },            // L bottom-right
-  { name: "L_BL", cells: [[1, 0], [0, 1], [1, 1]] },            // L bottom-left
-  { name: "L_TR", cells: [[0, 0], [1, 0], [0, 1]] },            // L top-right
-  { name: "L_TL", cells: [[0, 0], [1, 0], [1, 1]] },            // L top-left
-];
-
-/**
- * Deterministically decide if a block of building chunks forms a multi-chunk building.
- * Returns the BuildingGroup for a given chunk, or null if it's a standalone 1x1 building.
- *
- * This is fully deterministic per block — no neighbor loading needed.
- */
-export function getBuildingGroup(cx: number, cy: number): BuildingGroup | null {
-  const biome = getBiome(cx, cy);
-  if (biome !== "building") return null;
-
-  const { bx, by, blockCx, blockCy } = getBlockLocal(cx, cy);
-
-  // Use a seed based on the block position to decide the group shape
-  const blockSeed = hashCoords(1337, blockCx, blockCy);
-  const rng = new Rng(blockSeed);
-
-  // ~35% chance of a multi-chunk building in this block
-  if (!rng.chance(0.35)) return null;
-
-  // Get biomes for all 4 slots in the block
-  const biomes = getBlockBiomes(blockCx, blockCy);
-
-  // Count how many are buildings (parks can't be part of building groups)
-  const buildingSlots: Array<[number, number]> = [];
-  for (let by2 = 0; by2 < 2; by2++) {
-    for (let bx2 = 0; bx2 < 2; bx2++) {
-      if (biomes[by2]![bx2] === "building") {
-        buildingSlots.push([bx2, by2]);
-      }
-    }
-  }
-
-  // Need at least 2 building slots for a multi-chunk building
-  if (buildingSlots.length < 2) return null;
-
-  // Filter shapes to only those whose cells are all buildings
-  const validShapes = MULTI_SHAPES.filter(shape =>
-    shape.cells.every(([sx, sy]) =>
-      biomes[sy]?.[sx] === "building"
-    )
-  );
-
-  if (validShapes.length === 0) return null;
-
-  // Pick a shape deterministically
-  const shape = rng.pick(validShapes);
-
-  // Check if this chunk is part of the chosen shape
-  const isInShape = shape.cells.some(([sx, sy]) => sx === bx && sy === by);
-  if (!isInShape) return null;
-
-  // The anchor is the top-left cell of the shape
-  const anchorBx = Math.min(...shape.cells.map(([sx]) => sx));
-  const anchorBy = Math.min(...shape.cells.map(([, sy]) => sy));
-  const anchorCx = blockCx + 1 + anchorBx;
-  const anchorCy = blockCy + 1 + anchorBy;
-
-  // Determine which sides are internal (adjacent to another chunk in the group)
-  const hasNeighbor = (dx: number, dy: number): boolean =>
-    shape.cells.some(([sx, sy]) => sx === bx + dx && sy === by + dy);
-
+/** Get the building cell ID for a world position, or null if on a street */
+export function getBuildingCell(wx: number, wy: number): { cellX: number; cellY: number } | null {
+  const lx = cityMod(wx, GRID_W);
+  const ly = cityMod(wy, GRID_H);
+  if (lx < STREET_W || ly < STREET_W) return null;
   return {
-    anchorCx,
-    anchorCy,
-    openTop: hasNeighbor(0, -1),
-    openBottom: hasNeighbor(0, 1),
-    openLeft: hasNeighbor(-1, 0),
-    openRight: hasNeighbor(1, 0),
-    shape: shape.name,
+    cellX: Math.floor(wx / GRID_W),
+    cellY: Math.floor(wy / GRID_H),
   };
 }
 
-// ─── Building names ───────────────────────────────────────────────────────────
+/** Get position within a building plot (0..PLOT_W-1, 0..PLOT_H-1) */
+function getBuildingLocalCoord(wx: number, wy: number): { lx: number; ly: number } {
+  return {
+    lx: cityMod(wx, GRID_W) - STREET_W,
+    ly: cityMod(wy, GRID_H) - STREET_W,
+  };
+}
+
+// ─── Biome at world coordinates ──────────────────────────────────────────────
+
+function isPark(cellX: number, cellY: number): boolean {
+  if (cellX === 0 && cellY === 0) return false;
+  const seed = hashCoords(42, cellX, cellY);
+  const rng = new Rng(seed);
+  return rng.chance(0.10);
+}
+
+export function getCityBiome(wx: number, wy: number): ChunkBiome {
+  const cell = getBuildingCell(wx, wy);
+  if (cell === null) return "street";
+  if (cell.cellX === 0 && cell.cellY === 0) return "plaza";
+  if (isPark(cell.cellX, cell.cellY)) return "park";
+  return "building";
+}
+
+/** Compat: chunk-level biome (samples center tile) */
+export function getBiome(cx: number, cy: number): ChunkBiome {
+  const wx = cx * CHUNK_SIZE + Math.floor(CHUNK_SIZE / 2);
+  const wy = cy * CHUNK_SIZE + Math.floor(CHUNK_SIZE / 2);
+  return getCityBiome(wx, wy);
+}
+
+// ─── Building names ──────────────────────────────────────────────────────────
 
 const CORP_PREFIXES = [
   "Initech", "Globex", "Dunder", "Hooli", "Pied Piper",
@@ -183,74 +69,222 @@ const CORP_SUFFIXES = [
   "Dynamics", "Ventures", "Holdings", "Partners", "Co",
 ];
 
-/** Multi-chunk buildings get grander name suffixes */
-const MULTI_SUFFIXES = [
-  "Campus", "Tower", "Complex", "Center", "Headquarters",
-  "Plaza", "Pavilion", "Commons", "Hub", "Exchange",
-];
-
-export function getBuildingName(cx: number, cy: number): string {
-  const group = getBuildingGroup(cx, cy);
-  if (group) {
-    // Use anchor coords for consistent name across all chunks in group
-    const seed = hashCoords(99, group.anchorCx, group.anchorCy);
-    const rng = new Rng(seed);
-    return `${rng.pick(CORP_PREFIXES)} ${rng.pick(MULTI_SUFFIXES)}`;
-  }
-  const seed = hashCoords(99, cx, cy);
+export function getBuildingNameAt(wx: number, wy: number): string {
+  const cell = getBuildingCell(wx, wy);
+  if (!cell) return "Street";
+  if (cell.cellX === 0 && cell.cellY === 0) return "Town Square";
+  if (isPark(cell.cellX, cell.cellY)) return "Park";
+  const seed = hashCoords(99, cell.cellX, cell.cellY);
   const rng = new Rng(seed);
   return `${rng.pick(CORP_PREFIXES)} ${rng.pick(CORP_SUFFIXES)}`;
 }
 
-export function getBuildingFloors(cx: number, cy: number): number {
-  const group = getBuildingGroup(cx, cy);
-  if (group) {
-    // Multi-chunk buildings share floor count from anchor
-    const seed = hashCoords(77, group.anchorCx, group.anchorCy);
-    const rng = new Rng(seed);
-    return rng.int(3, 10); // Taller buildings for multi-chunk
-  }
-  const seed = hashCoords(77, cx, cy);
-  const rng = new Rng(seed);
-  return rng.int(2, 8);
+/** Compat wrapper */
+export function getBuildingName(cx: number, cy: number): string {
+  const wx = cx * CHUNK_SIZE + Math.floor(CHUNK_SIZE / 2);
+  const wy = cy * CHUNK_SIZE + Math.floor(CHUNK_SIZE / 2);
+  return getBuildingNameAt(wx, wy);
 }
 
-// ─── Chunk generation ─────────────────────────────────────────────────────────
+export function getBuildingFloorsAt(wx: number, wy: number): number {
+  const cell = getBuildingCell(wx, wy);
+  if (!cell) return 1;
+  if (cell.cellX === 0 && cell.cellY === 0) return 1;
+  if (isPark(cell.cellX, cell.cellY)) return 1;
+  const seed = hashCoords(77, cell.cellX, cell.cellY);
+  const rng = new Rng(seed);
+  return rng.int(2, 5);
+}
 
-export function generateChunk(worldSeed: number, cx: number, cy: number, z: number): Chunk {
-  const biome = getBiome(cx, cy);
-  const chunkSeed = hashCoords(worldSeed, cx, cy, z);
+export function getBuildingFloors(cx: number, cy: number): number {
+  const wx = cx * CHUNK_SIZE + Math.floor(CHUNK_SIZE / 2);
+  const wy = cy * CHUNK_SIZE + Math.floor(CHUNK_SIZE / 2);
+  return getBuildingFloorsAt(wx, wy);
+}
 
-  let tiles;
-  let rooms: Chunk["rooms"] = [];
+// ─── Street tile generation ──────────────────────────────────────────────────
 
-  switch (biome) {
-    case "plaza": {
-      const result = generatePlaza(chunkSeed);
-      tiles = result.tiles;
-      break;
+function getStreetTile(wx: number, wy: number): Tile {
+  const lx = cityMod(wx, GRID_W);
+  const ly = cityMod(wy, GRID_H);
+  const isVStreet = lx < STREET_W;
+  const isHStreet = ly < STREET_W;
+  const isVRoad = lx === 1;
+  const isHRoad = ly === 1;
+
+  // Road center line
+  if ((isVStreet && isVRoad && !isHStreet) || (isHStreet && isHRoad && !isVStreet)) {
+    // Dashed markings
+    if (isVRoad && cityMod(wy, 4) < 2) {
+      return { glyph: "|", fg: "\x1b[2m\x1b[33m", bg: TILES.road.bg, walkable: true, interactable: false };
     }
-    case "street": {
-      const dir = getStreetDirection(cx, cy);
-      const result = generateStreet(chunkSeed, dir);
-      tiles = result.tiles;
-      break;
+    if (isHRoad && cityMod(wx, 4) < 2) {
+      return { glyph: "-", fg: "\x1b[2m\x1b[33m", bg: TILES.road.bg, walkable: true, interactable: false };
     }
-    case "park": {
-      const result = generatePark(chunkSeed);
-      tiles = result.tiles;
-      break;
+    return { ...TILES.road };
+  }
+
+  // Intersection: both street layers overlap
+  if (isVStreet && isHStreet) {
+    if (isVRoad || isHRoad) return { ...TILES.road };
+    return { ...TILES.sidewalk };
+  }
+
+  // Sidewalk with decorations
+  const decoSeed = hashCoords(123, wx, wy);
+  const chance = (decoSeed >>> 0) / 0xFFFFFFFF;
+
+  // Lamp posts periodically along streets
+  if (isVStreet && lx === 0 && cityMod(wy, 8) === 0 && !isHStreet) {
+    return { ...TILES.lampPost };
+  }
+  if (isVStreet && lx === 2 && cityMod(wy, 10) === 3 && !isHStreet) {
+    return { ...TILES.bench };
+  }
+  if (isHStreet && ly === 0 && cityMod(wx, 8) === 0 && !isVStreet) {
+    return { ...TILES.lampPost };
+  }
+  if (isHStreet && ly === 2 && cityMod(wx, 10) === 3 && !isVStreet) {
+    return { ...TILES.bench };
+  }
+
+  // Sparse random decorations
+  if (chance < 0.02) return { ...TILES.trashCan };
+  if (chance < 0.03) return { ...TILES.mailbox };
+
+  return { ...TILES.sidewalk };
+}
+
+// ─── Park plot generation ────────────────────────────────────────────────────
+
+function generateParkPlot(seed: number): Tile[][] {
+  const rng = new Rng(seed);
+  const tiles: Tile[][] = [];
+
+  for (let y = 0; y < PLOT_H; y++) {
+    const row: Tile[] = [];
+    for (let x = 0; x < PLOT_W; x++) {
+      row.push({ ...TILES.grass });
     }
-    case "building": {
-      const group = getBuildingGroup(cx, cy);
-      const result = generateBuildingFloor(chunkSeed, group ?? undefined);
-      tiles = result.tiles;
-      rooms = result.rooms;
-      break;
+    tiles.push(row);
+  }
+
+  // Path through middle
+  const midY = Math.floor(PLOT_H / 2);
+  for (let x = 0; x < PLOT_W; x++) {
+    tiles[midY]![x] = { ...TILES.sidewalk };
+  }
+  const midX = Math.floor(PLOT_W / 2);
+  for (let y = 0; y < PLOT_H; y++) {
+    tiles[y]![midX] = { ...TILES.sidewalk };
+  }
+
+  // Trees
+  for (let i = 0; i < 5; i++) {
+    const x = rng.int(0, PLOT_W - 1);
+    const y = rng.int(0, PLOT_H - 1);
+    if (tiles[y]![x]!.glyph === TILES.grass.glyph) {
+      tiles[y]![x] = { ...TILES.tree };
     }
   }
 
-  return { cx, cy, z, biome, tiles, rooms };
+  // Bench near center
+  if (rng.chance(0.6)) {
+    tiles[midY + 1]![midX + 1] = { ...TILES.parkBench };
+  }
+
+  // Fountain
+  if (rng.chance(0.3)) {
+    tiles[midY - 1]![midX] = { ...TILES.fountain };
+  }
+
+  return tiles;
+}
+
+// ─── Plaza plot generation ───────────────────────────────────────────────────
+
+function generatePlazaPlot(seed: number): Tile[][] {
+  const rng = new Rng(seed);
+  const tiles: Tile[][] = [];
+
+  for (let y = 0; y < PLOT_H; y++) {
+    const row: Tile[] = [];
+    for (let x = 0; x < PLOT_W; x++) {
+      row.push({ ...TILES.carpet });
+    }
+    tiles.push(row);
+  }
+
+  // Welcome terminal in center
+  const midX = Math.floor(PLOT_W / 2);
+  const midY = Math.floor(PLOT_H / 2);
+  tiles[midY]![midX] = {
+    glyph: "#",
+    fg: "\x1b[1m\x1b[96m",
+    bg: "\x1b[48;5;52m",
+    walkable: false,
+    interactable: true,
+    interactType: "terminal",
+    name: "Welcome Terminal",
+  };
+
+  // Benches
+  if (midY + 2 < PLOT_H) {
+    tiles[midY + 2]![midX - 2] = { ...TILES.bench };
+    tiles[midY + 2]![midX + 2] = { ...TILES.bench };
+  }
+
+  // Plants in corners
+  tiles[1]![1] = { ...TILES.plant };
+  tiles[1]![PLOT_W - 2] = { ...TILES.plant };
+  tiles[PLOT_H - 2]![1] = { ...TILES.plant };
+  tiles[PLOT_H - 2]![PLOT_W - 2] = { ...TILES.plant };
+
+  void rng;
+  return tiles;
+}
+
+// ─── Chunk generation ────────────────────────────────────────────────────────
+
+export function generateChunk(worldSeed: number, cx: number, cy: number, z: number): Chunk {
+  const tiles: Tile[][] = [];
+  const buildingCache = new Map<string, Tile[][]>();
+
+  for (let ly = 0; ly < CHUNK_SIZE; ly++) {
+    const row: Tile[] = [];
+    for (let lx = 0; lx < CHUNK_SIZE; lx++) {
+      const wx = cx * CHUNK_SIZE + lx;
+      const wy = cy * CHUNK_SIZE + ly;
+
+      const cell = getBuildingCell(wx, wy);
+
+      if (cell === null) {
+        row.push(getStreetTile(wx, wy));
+      } else {
+        const key = `${cell.cellX},${cell.cellY}`;
+        if (!buildingCache.has(key)) {
+          const plotSeed = hashCoords(worldSeed, cell.cellX, cell.cellY, z);
+          if (cell.cellX === 0 && cell.cellY === 0) {
+            buildingCache.set(key, generatePlazaPlot(plotSeed));
+          } else if (isPark(cell.cellX, cell.cellY)) {
+            buildingCache.set(key, generateParkPlot(plotSeed));
+          } else {
+            buildingCache.set(key, generateSmallBuilding(plotSeed));
+          }
+        }
+        const bldg = buildingCache.get(key)!;
+        const { lx: blx, ly: bly } = getBuildingLocalCoord(wx, wy);
+        row.push({ ...bldg[bly]![blx]! });
+      }
+    }
+    tiles.push(row);
+  }
+
+  const centerWx = cx * CHUNK_SIZE + Math.floor(CHUNK_SIZE / 2);
+  const centerWy = cy * CHUNK_SIZE + Math.floor(CHUNK_SIZE / 2);
+  const biome = getCityBiome(centerWx, centerWy);
+
+  return { cx, cy, z, biome, tiles, rooms: [] };
 }
 
 // ─── Chunk cache ──────────────────────────────────────────────────────────────
@@ -292,14 +326,12 @@ export function updateChunks(
   const required = getRequiredChunks(camX, camY, viewW, viewH);
   const requiredKeys = new Set(required.map(c => chunkKey(c.cx, c.cy, z)));
 
-  // Remove chunks no longer needed
   for (const key of currentChunks.keys()) {
     if (!requiredKeys.has(key)) {
       currentChunks.delete(key);
     }
   }
 
-  // Generate missing chunks
   for (const { cx, cy } of required) {
     const key = chunkKey(cx, cy, z);
     if (!currentChunks.has(key)) {

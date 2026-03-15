@@ -2,7 +2,7 @@ import type { SceneContext, GameState, PlayerState, InputMode, ChatMessage, Bubb
 import { CHUNK_SIZE, worldSeedFromSlug } from "../types.js";
 import { loadIdentity, formatName, type PlayerIdentity } from "../identity.js";
 import { renderFrame, hideCursor } from "../render.js";
-import { updateChunks, getBiome, getBuildingName } from "../world/chunk.js";
+import { updateChunks, getCityBiome, getBuildingNameAt } from "../world/chunk.js";
 import { movePlayer } from "../player/movement.js";
 import { grantXp } from "../player/leveling.js";
 import { createNetClient, type NetClient } from "../net/client.js";
@@ -475,9 +475,7 @@ function changeFloor(state: GameState, delta: number): void {
     return;
   }
 
-  const cx = Math.floor(state.player.worldX / CHUNK_SIZE);
-  const cy = Math.floor(state.player.worldY / CHUNK_SIZE);
-  const biome = getBiome(cx, cy);
+  const biome = getCityBiome(state.player.worldX, state.player.worldY);
 
   if (biome !== "building") {
     addSystemMessage(state, "You can only change floors inside buildings.");
@@ -489,7 +487,7 @@ function changeFloor(state: GameState, delta: number): void {
   updateCamera(state);
   updateChunks(state.chunks, state.worldSeed, state.camera.x, state.camera.y, state.player.z, currentLayout!.viewportW, currentLayout!.viewportH);
 
-  const buildingName = getBuildingName(cx, cy);
+  const buildingName = getBuildingNameAt(state.player.worldX, state.player.worldY);
   addSystemMessage(state, `${delta > 0 ? "↑" : "↓"} Floor ${newZ + 1} - ${buildingName}`);
 
   grantXp(state.player, 15);
