@@ -144,6 +144,10 @@ class WebInputEmitter implements InputEmitter {
 const inputEmitter = new WebInputEmitter();
 term.onData((data) => {
   inputEmitter.emit(data);
+  // On mobile, dismiss keyboard when leaving chat mode (after Enter or Escape)
+  if (isMobile && !worldScene.isTextInput()) {
+    term.blur();
+  }
 });
 
 // ─── Keyboard held-key tracking for diagonal movement ────────────────────────
@@ -371,8 +375,9 @@ if (existingIdentity) {
   navigate("name", { worldSlug });
 }
 
-term.focus();
-
-// Re-focus terminal on click/touch (xterm's textarea handles keyboard input)
-document.addEventListener("click", () => term.focus());
-document.addEventListener("touchstart", () => term.focus());
+if (!isMobile) {
+  // Desktop: always keep terminal focused for keyboard input
+  term.focus();
+  document.addEventListener("click", () => term.focus());
+}
+// Mobile: don't auto-focus — keyboard should only appear when entering chat mode
