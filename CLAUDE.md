@@ -21,7 +21,7 @@ These are non-negotiable and should inform every decision:
 - **World generation is client-side and deterministic.** Server never sends tile data. All clients generate identical worlds from a shared seed.
 - **Server is a pure WebSocket relay.** It holds player positions and relays chat. No game logic server-side.
 - **Each world is a Durable Object.** World slug → DO name. Infinite scaling.
-- **Responsive terminal.** Font size is fixed (14px desktop, 10px mobile), cols/rows derived from viewport. Readability is the constraint, resolution is the output.
+- **Phaser 3 with ASCII aesthetic.** Renders monospace glyphs as tilemap sprites for sub-pixel smooth scrolling. HTML overlays for chat input (mobile keyboard support) and status bar. Camera follows player with lerp, scroll/pinch zoom.
 
 ## Development
 
@@ -35,14 +35,16 @@ npm run deploy      # build + wrangler deploy to bbs.ljs.app
 | File | Purpose |
 |------|---------|
 | `src/types.ts` | All types, layout computation, world seed derivation |
-| `src/render.ts` | ANSI frame buffer rendering, status bar, chat panel |
-| `src/scenes/world.ts` | Main scene — movement, chat, interactions, camera |
-| `src/scenes/name.ts` | Name selection (first-time user flow) |
+| `src/colors.ts` | ANSI escape code → hex color converter for Phaser |
+| `src/rendering/glyph-atlas.ts` | Runtime font texture atlas generator for tilemap rendering |
+| `src/scenes/phaser/world-scene.ts` | Main Phaser scene — tilemap, movement, chat, camera, networking |
 | `src/world/procgen.ts` | BSP room generation, corridor system, furniture |
 | `src/world/chunk.ts` | Chunk loading, biome logic, building names |
+| `src/world/tiles.ts` | Tile palette — glyphs, colors, walkability, interactions |
 | `server/index.ts` | Node.js WebSocket server (local dev) |
 | `server/bots.ts` | AI persona bots |
 | `worker/index.ts` | Cloudflare Worker entry (production) |
 | `worker/world-do.ts` | Durable Object per world (production WebSocket) |
-| `web/play/main.ts` | Browser entry — xterm.js, touch controls, scene system |
-| `web/play/touch.ts` | Touch gesture controller (swipe, tap, pinch) |
+| `web/play/main.ts` | Browser entry — Phaser bootstrap, name/help overlays |
+| `web/play/chat-overlay.ts` | HTML chat panel overlay (DOM for mobile keyboard) |
+| `web/play/status-bar.ts` | HTML status bar overlay |
