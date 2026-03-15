@@ -151,8 +151,8 @@ class WebInputEmitter implements InputEmitter {
 const inputEmitter = new WebInputEmitter();
 term.onData((data) => {
   inputEmitter.emit(data);
-  // On mobile, dismiss keyboard when leaving chat mode (after Enter or Escape)
-  if (isMobile && !worldScene.isTextInput()) {
+  // On mobile, dismiss keyboard when not in a text input context
+  if (isMobile && !isTextInputActive()) {
     term.blur();
   }
 });
