@@ -97,7 +97,7 @@ export type ClientMessage =
   | { type: "ping" };
 
 export type ServerMessage =
-  | { type: "state"; players: PlayerState[]; you: string }
+  | { type: "state"; players: PlayerState[]; you: string; savedPosition?: { worldX: number; worldY: number; z: number } }
   | { type: "player_move"; id: string; worldX: number; worldY: number; z: number }
   | { type: "player_chat"; id: string; name: string; text: string; worldX: number; worldY: number }
   | { type: "player_typing"; id: string; text: string; worldX: number; worldY: number }

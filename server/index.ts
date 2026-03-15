@@ -15,6 +15,7 @@ interface ConnectedPlayer {
 interface WorldState {
   slug: string;
   players: Map<string, ConnectedPlayer>;
+  savedPositions: Map<string, { worldX: number; worldY: number; z: number }>;
 }
 
 const worlds = new Map<string, WorldState>();
@@ -23,7 +24,7 @@ const worlds = new Map<string, WorldState>();
 function getOrCreateWorld(slug: string): WorldState {
   let world = worlds.get(slug);
   if (!world) {
-    world = { slug, players: new Map() };
+    world = { slug, players: new Map(), savedPositions: new Map() };
     worlds.set(slug, world);
     console.log(`World created: "${slug}" (${worlds.size} active worlds)`);
   }
@@ -63,6 +64,15 @@ wss.on("connection", (ws, req) => {
     switch (msg.type) {
       case "join": {
         playerId = msg.player.id;
+
+        // Check for saved position
+        const savedPos = world.savedPositions.get(playerId);
+        if (savedPos) {
+          msg.player.worldX = savedPos.worldX;
+          msg.player.worldY = savedPos.worldY;
+          msg.player.z = savedPos.z;
+        }
+
         const connectedPlayer: ConnectedPlayer = {
           ws,
           player: msg.player,
@@ -71,7 +81,7 @@ wss.on("connection", (ws, req) => {
         };
         world.players.set(playerId, connectedPlayer);
 
-        // Send current state to new player
+        // Send current state to new player (include saved position if found)
         const statePlayers: PlayerState[] = [];
         for (const [, cp] of world.players) {
           statePlayers.push(cp.player);
@@ -80,10 +90,11 @@ wss.on("connection", (ws, req) => {
           type: "state",
           players: statePlayers,
           you: playerId,
+          ...(savedPos ? { savedPosition: savedPos } : {}),
         };
         ws.send(JSON.stringify(stateMsg));
 
-        // Broadcast join to others in the same world
+        // Broadcast join to others in the same world (with corrected position)
         broadcastToWorld(world, playerId, {
           type: "player_join",
           player: msg.player,
@@ -101,6 +112,13 @@ wss.on("connection", (ws, req) => {
         cp.player.worldX = msg.worldX;
         cp.player.worldY = msg.worldY;
         cp.player.z = msg.z;
+
+        // Persist position in memory (survives reconnect within same server session)
+        world.savedPositions.set(playerId, {
+          worldX: msg.worldX,
+          worldY: msg.worldY,
+          z: msg.z,
+        });
 
         broadcastToWorld(world, playerId, {
           type: "player_move",

@@ -47,7 +47,7 @@ export class WorldDO implements DurableObject {
     return new Response("Expected WebSocket", { status: 400 });
   }
 
-  webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): void {
+  async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
     if (typeof message !== "string") return;
 
     let msg: ClientMessage;
@@ -60,6 +60,17 @@ export class WorldDO implements DurableObject {
     switch (msg.type) {
       case "join": {
         const playerId = msg.player.id;
+
+        // Check for saved position in DO storage
+        const savedPos = await this.state.storage.get<{ worldX: number; worldY: number; z: number }>(`pos:${playerId}`);
+
+        // If we have a saved position, update the joining player's state
+        if (savedPos) {
+          msg.player.worldX = savedPos.worldX;
+          msg.player.worldY = savedPos.worldY;
+          msg.player.z = savedPos.z;
+        }
+
         const connectedPlayer: ConnectedPlayer = {
           ws,
           player: msg.player,
@@ -75,7 +86,7 @@ export class WorldDO implements DurableObject {
           new WebSocketRequestResponsePair("ping", JSON.stringify({ type: "pong" }))
         );
 
-        // Send current state to new player
+        // Send current state to new player (include saved position if found)
         const statePlayers: PlayerState[] = [];
         for (const [, cp] of this.players) {
           statePlayers.push(cp.player);
@@ -84,10 +95,11 @@ export class WorldDO implements DurableObject {
           type: "state",
           players: statePlayers,
           you: playerId,
+          ...(savedPos ? { savedPosition: savedPos } : {}),
         };
         ws.send(JSON.stringify(stateMsg));
 
-        // Broadcast join to others
+        // Broadcast join to others (with corrected position)
         this.broadcast(playerId, { type: "player_join", player: msg.player });
         break;
       }
@@ -101,6 +113,13 @@ export class WorldDO implements DurableObject {
         cp.player.worldX = msg.worldX;
         cp.player.worldY = msg.worldY;
         cp.player.z = msg.z;
+
+        // Persist position to DO storage (non-blocking)
+        this.state.storage.put(`pos:${playerId}`, {
+          worldX: msg.worldX,
+          worldY: msg.worldY,
+          z: msg.z,
+        });
 
         this.broadcast(playerId, {
           type: "player_move",

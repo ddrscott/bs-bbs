@@ -1,6 +1,6 @@
 # Work Queue
 
-- [ ] Server-authoritative position: server validates moves, persists position, prevents teleportation ([detail](work-queue/server-position-authority.md))
+- [x] Server-authoritative position: server validates moves, persists position, prevents teleportation ([detail](work-queue/server-position-authority.md))
 - [x] Add Open Graph meta tags: title "Office Hangout at the BBS Office", image `./public/card.png`, add to `web/play/index.html` and `web/index.html`
 - [x] Mobile thumbstick: allow drag-to-move from anywhere on screen, not just lower-left (`web/play/touch.ts`)
 - [x] Real-time chat: broadcast live typing letter-by-letter via WebSocket, speech bubbles update as users type ([detail](work-queue/realtime-chat-typing.md))

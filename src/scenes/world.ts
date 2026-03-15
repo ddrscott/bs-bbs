@@ -615,6 +615,17 @@ function handleServerMessage(state: GameState, msg: ServerMessage): void {
       if (msg.you) {
         state.player.id = msg.you;
       }
+      // Restore saved position from server (persists across refreshes/reconnects)
+      if (msg.savedPosition) {
+        state.player.worldX = msg.savedPosition.worldX;
+        state.player.worldY = msg.savedPosition.worldY;
+        state.player.z = msg.savedPosition.z;
+        // Re-center camera on restored position and reload chunks
+        cameraInitialized = false;
+        updateCamera(state);
+        updateChunks(state.chunks, state.worldSeed, state.camera.x, state.camera.y, state.player.z, currentLayout!.viewportW, currentLayout!.viewportH);
+        ensureWalkableSpawn(state);
+      }
       break;
     case "player_join":
       if (msg.player.id !== state.player.id) {
