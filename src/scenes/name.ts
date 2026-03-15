@@ -15,6 +15,7 @@ let discriminator = "";
 let blinkOn = true;
 let blinkInterval: ReturnType<typeof setInterval> | null = null;
 let worldSlug = "lobby";
+let activeCtx: SceneContext | null = null;
 
 export function enter(ctx: SceneContext, data?: unknown): void {
   const sceneData = data as { worldSlug?: string } | undefined;
@@ -23,6 +24,7 @@ export function enter(ctx: SceneContext, data?: unknown): void {
   currentName = "";
   discriminator = generateDiscriminator();
   blinkOn = true;
+  activeCtx = ctx;
 
   render(ctx);
 
@@ -73,6 +75,7 @@ export function exit(ctx: SceneContext): void {
     clearInterval(blinkInterval);
     blinkInterval = null;
   }
+  activeCtx = null;
   currentName = "";
 }
 
@@ -85,6 +88,11 @@ function confirmIdentity(ctx: SceneContext): void {
   };
   saveIdentity(identity);
   ctx.navigate("world", { identity, worldSlug });
+}
+
+/** Called by resize handler to immediately re-render at new dimensions. */
+export function onResize(): void {
+  if (activeCtx) render(activeCtx);
 }
 
 function render(ctx: SceneContext): void {

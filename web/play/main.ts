@@ -111,6 +111,8 @@ function handleResize() {
     ctx.cols = cols;
     ctx.rows = rows;
     ctx.layout = currentLayout;
+    // Trigger immediate re-render for scenes without a fast game loop
+    if (currentSceneName === "name") nameScene.onResize();
   }, 150);
 }
 
